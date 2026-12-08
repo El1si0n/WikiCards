@@ -349,7 +349,6 @@ export default function useBoosterOpening({
   const confettiRafRef = useRef(null);
   const isOpeningRef = useRef(false);
   const stageRef = useRef(stage);
-  const pendingCardsRef = useRef(null);
   const onCardsOpenedRef = useRef(onCardsOpened);
 
   useEffect(() => {
@@ -422,10 +421,6 @@ export default function useBoosterOpening({
       }
       if (confettiRafRef.current) {
         cancelAnimationFrame(confettiRafRef.current);
-      }
-      if (pendingCardsRef.current && onCardsOpenedRef.current) {
-        onCardsOpenedRef.current(pendingCardsRef.current);
-        pendingCardsRef.current = null;
       }
       isOpeningRef.current = false;
     };
@@ -639,14 +634,6 @@ export default function useBoosterOpening({
     const validPackCards = cards.slice(0, targetCardCount);
     preloadCardImages(validPackCards);
 
-    if (usesFreeBoosterCharge) {
-      if (onUseFreeBooster) {
-        onUseFreeBooster();
-      }
-    } else if (onSpendWikithunes && priceToPay > 0) {
-      onSpendWikithunes(priceToPay);
-    }
-
     // Sauvegarde le tirage du prochain booster en localStorage sans écraser
     // le type visuel ni le prix du booster actuellement en cours d'animation ('tearing').
     const nextRolled = rollAndSaveNextBoosterType();
@@ -667,6 +654,19 @@ export default function useBoosterOpening({
             Array.from({ length: copiesPerCard }, () => ({ ...c }))
           )
         : annotatedCards;
+
+    // Mutation atomique dans le même cycle React : débit du booster + ajout immédiat des cartes
+    // (supprime toute fenêtre où le booster serait débité sur le serveur sans les cartes correspondantes).
+    if (usesFreeBoosterCharge) {
+      if (onUseFreeBooster) {
+        onUseFreeBooster();
+      }
+    } else if (onSpendWikithunes && priceToPay > 0) {
+      onSpendWikithunes(priceToPay);
+    }
+    if (onCardsOpenedRef.current) {
+      onCardsOpenedRef.current(cardsForCollection);
+    }
 
     // Détection de la plus haute rareté réelle du booster pour préparer un éventuel "Fake-Out"
     const packHighestRarity = annotatedCards.reduce((highest, card) => {
@@ -730,7 +730,6 @@ export default function useBoosterOpening({
     setPackCards(annotatedCards);
     setCurrentCardIdx(0);
     updateStage('tearing');
-    pendingCardsRef.current = cardsForCollection;
 
     preloadNextBooster(nextRolled);
 
@@ -742,10 +741,6 @@ export default function useBoosterOpening({
       setLockedPackState(null);
       setFakeOutState(null);
       updateStage('card_by_card');
-      if (onCardsOpenedRef.current && pendingCardsRef.current) {
-        onCardsOpenedRef.current(pendingCardsRef.current);
-        pendingCardsRef.current = null;
-      }
       soundManager.playRarityReveal(annotatedCards[0]?.rarity);
       triggerCardConfettiIfRare(annotatedCards[0]);
       isOpeningRef.current = false;

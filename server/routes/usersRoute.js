@@ -409,7 +409,7 @@ export async function handleUsersRoute(req, res, pathname, urlObj) {
         if (
           hasUnacknowledgedManualEdit ||
           hasServerAsyncUpdate ||
-          (isIncomingBehindInProgress && incomingUpdatedAt <= existingUpdatedAt)
+          isIncomingBehindInProgress
         ) {
           return { user: existing, serverIsNewer: true };
         }

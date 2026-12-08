@@ -233,15 +233,19 @@ export function usePlayerAccount({
   const isReconcilingRef = useRef(false);
   const reconcileFnRef = useRef(null);
   const lastLocalMutationAtRef = useRef(0);
+  const localUpdatedAtRef = useRef(localUpdatedAt);
+  const mutationVersionRef = useRef(0);
+  const hasPendingPushRef = useRef(false);
 
   const bumpLocalUpdatedAt = useCallback(() => {
     const now = Date.now();
     lastLocalMutationAtRef.current = now;
-    let nextVal = now;
-    setLocalUpdatedAt((prev) => {
-      nextVal = Math.max(now, (Number(prev) || 0) + 1);
-      return setStoredUpdatedAt(nextVal);
-    });
+    mutationVersionRef.current += 1;
+    hasPendingPushRef.current = true;
+    const nextVal = Math.max(now, (Number(localUpdatedAtRef.current) || 0) + 1);
+    localUpdatedAtRef.current = nextVal;
+    setStoredUpdatedAt(nextVal);
+    setLocalUpdatedAt(nextVal);
     return nextVal;
   }, []);
 
@@ -338,6 +342,7 @@ export function usePlayerAccount({
   }, [lastFreeBoostersResetTime, bumpLocalUpdatedAt]);
 
   const handleUseFreeBooster = useCallback(() => {
+    bumpLocalUpdatedAt();
     setFreeBoostersCount((prev) => {
       const next = Math.max(0, prev - 1);
       try {
@@ -345,33 +350,9 @@ export function usePlayerAccount({
       } catch {
         // ignore
       }
-      const now = bumpLocalUpdatedAt();
-      if (userCode && userCode !== LOCAL_DEV_USER_CODE) {
-        syncUserAccountToServer(userCode, {
-          profile: userProfile,
-          collection,
-          favorites,
-          wikithunes,
-          stats,
-          lastDailyClaimDate,
-          freeBoostersCount: next,
-          lastFreeBoostersResetTime,
-          clientUpdatedAt: now,
-        }).catch(() => {});
-      }
       return next;
     });
-  }, [
-    userCode,
-    userProfile,
-    collection,
-    favorites,
-    wikithunes,
-    stats,
-    lastDailyClaimDate,
-    lastFreeBoostersResetTime,
-    bumpLocalUpdatedAt,
-  ]);
+  }, [bumpLocalUpdatedAt]);
 
   // Sauvegarde automatique de l'état dans localStorage et enregistrement différé (debounce) des instantanés
   useEffect(() => {
@@ -420,10 +401,19 @@ export function usePlayerAccount({
   }, [wikithunes, collection, stats, userCode, playerScore]);
 
   useEffect(() => {
+    const serialized = JSON.stringify(collection);
     try {
-      localStorage.setItem(STORAGE_KEYS.COLLECTION, JSON.stringify(collection));
+      localStorage.setItem(STORAGE_KEYS.COLLECTION, serialized);
     } catch {
-      // ignore
+      // Si le quota localStorage est saturé, libérer les caches jetables (annuaire/marché) et réessayer
+      try {
+        localStorage.removeItem('wikicards_cached_users_directory_v1');
+        localStorage.removeItem('wikicards_cached_market_listings_v1');
+        localStorage.removeItem('wikicards_local_users_dir_v1');
+        localStorage.setItem(STORAGE_KEYS.COLLECTION, serialized);
+      } catch {
+        // ignore
+      }
     }
   }, [collection]);
 
@@ -460,6 +450,8 @@ export function usePlayerAccount({
     (serverAccount) => {
       if (!serverAccount) return;
       skipNextPushRef.current = true;
+      hasPendingPushRef.current = false;
+      mutationVersionRef.current += 1;
       if (serverAccount.profile) {
         setUserProfile({
           ...getDefaultProfile(serverAccount.code || userCode),
@@ -558,6 +550,7 @@ export function usePlayerAccount({
       }
       if (serverAccount.updatedAt) {
         const syncedTs = setStoredUpdatedAt(serverAccount.updatedAt);
+        localUpdatedAtRef.current = syncedTs;
         setLocalUpdatedAt(syncedTs);
       }
     },
@@ -574,6 +567,8 @@ export function usePlayerAccount({
     lastDailyClaimDate,
     freeBoostersCount,
     lastFreeBoostersResetTime,
+    readNotifIds,
+    dismissedNotifIds,
     localUpdatedAt,
     adminOverrideAt,
     accountCreatedAt,
@@ -590,6 +585,8 @@ export function usePlayerAccount({
       lastDailyClaimDate,
       freeBoostersCount,
       lastFreeBoostersResetTime,
+      readNotifIds,
+      dismissedNotifIds,
       localUpdatedAt,
       adminOverrideAt,
       accountCreatedAt,
@@ -604,10 +601,79 @@ export function usePlayerAccount({
     lastDailyClaimDate,
     freeBoostersCount,
     lastFreeBoostersResetTime,
+    readNotifIds,
+    dismissedNotifIds,
     localUpdatedAt,
     adminOverrideAt,
     accountCreatedAt,
   ]);
+
+  const flushAccountToServer = useCallback(
+    async ({ keepalive = false } = {}) => {
+      const current = latestAccountRef.current;
+      if (
+        !current.userCode ||
+        current.userCode === LOCAL_DEV_USER_CODE ||
+        !isServerHydratedRef.current
+      ) {
+        return null;
+      }
+
+      const pushVersion = mutationVersionRef.current;
+      const effectiveUpdatedAt = Math.max(
+        Number(localUpdatedAtRef.current || 0),
+        Number(current.localUpdatedAt || 0)
+      );
+
+      const payload = {
+        profile: current.userProfile,
+        collection: current.collection,
+        favorites: current.favorites,
+        wikithunes: current.wikithunes,
+        stats: current.stats,
+        createdAt: current.accountCreatedAt || undefined,
+        snapshots: getSavedStatsSnapshots(current.userCode).slice(-40),
+        lastDailyClaimDate: current.lastDailyClaimDate,
+        freeBoostersCount: current.freeBoostersCount,
+        lastFreeBoostersResetTime: current.lastFreeBoostersResetTime,
+        readNotifIds: current.readNotifIds,
+        dismissedNotifIds: current.dismissedNotifIds,
+        clientUpdatedAt: effectiveUpdatedAt,
+        adminOverrideAt: current.adminOverrideAt,
+      };
+
+      const result = await syncUserAccountToServer(current.userCode, payload, {
+        keepalive,
+      });
+
+      // Si une nouvelle mutation locale a eu lieu pendant le trajet réseau de ce POST,
+      // ignorer la réponse obsolète pour ne jamais écraser les nouvelles cartes/actions locales.
+      if (mutationVersionRef.current !== pushVersion) {
+        return result;
+      }
+
+      if (result?.serverIsNewer && result?.user) {
+        const localSnapshot = {
+          ...payload,
+          code: current.userCode,
+          updatedAt: effectiveUpdatedAt,
+        };
+        if (isAccountStateNewer(result.user, localSnapshot)) {
+          applyServerAccountState(result.user);
+        }
+      } else if (result?.user?.updatedAt) {
+        hasPendingPushRef.current = false;
+        const syncedTs = Math.max(
+          Number(localUpdatedAtRef.current || 0),
+          setStoredUpdatedAt(result.user.updatedAt)
+        );
+        localUpdatedAtRef.current = syncedTs;
+        setStoredUpdatedAt(syncedTs);
+      }
+      return result;
+    },
+    [applyServerAccountState]
+  );
 
   // Réconciliation bidirectionnelle avec le serveur
   useEffect(() => {
@@ -626,14 +692,25 @@ export function usePlayerAccount({
 
     const reconcileWithServer = async () => {
       if (isReconcilingRef.current) return;
-      // Si l'utilisateur vient de faire une action locale (ex: clic favori, achat, recyclage),
-      // laisser le push debounced (250ms) s'exécuter avant de lire l'état serveur.
-      if (Date.now() - lastLocalMutationAtRef.current < 1500) return;
+      // Si l'utilisateur vient de faire une action locale (ex: ouverture booster, favori, achat, recyclage),
+      // laisser le push debounced s'exécuter avant de lire l'état serveur.
+      const elapsedSinceMutation = Date.now() - lastLocalMutationAtRef.current;
+      if (
+        isServerHydratedRef.current &&
+        (elapsedSinceMutation < 1500 ||
+          (hasPendingPushRef.current && elapsedSinceMutation < 3000))
+      ) {
+        return;
+      }
       isReconcilingRef.current = true;
       try {
         const current = latestAccountRef.current;
         if (!current.userCode) return;
-        const snapshotStartedAt = lastLocalMutationAtRef.current;
+        const snapshotVersion = mutationVersionRef.current;
+        const effectiveLocalUpdatedAt = Math.max(
+          Number(localUpdatedAtRef.current || 0),
+          Number(current.localUpdatedAt || 0)
+        );
 
         const localSnapshot = {
           code: current.userCode,
@@ -651,15 +728,22 @@ export function usePlayerAccount({
               : MAX_FREE_BOOSTERS,
           lastFreeBoostersResetTime:
             current.lastFreeBoostersResetTime || Date.now(),
-          updatedAt: current.localUpdatedAt,
-          clientUpdatedAt: current.localUpdatedAt,
+          updatedAt: effectiveLocalUpdatedAt,
+          clientUpdatedAt: effectiveLocalUpdatedAt,
           adminOverrideAt: current.adminOverrideAt || 0,
         };
 
         const res = await fetchServerUserAccount(current.userCode);
         if (isCancelled) return;
-        // Si une mutation locale a eu lieu pendant le trajet réseau du GET, on abandonne ce cycle
-        if (lastLocalMutationAtRef.current !== snapshotStartedAt) return;
+        // Si une mutation locale a eu lieu pendant le trajet réseau du GET, ne pas écraser l'état local,
+        // mais marquer l'hydratation comme prête et pousser immédiatement la mutation en attente.
+        if (mutationVersionRef.current !== snapshotVersion) {
+          isServerHydratedRef.current = true;
+          if (hasPendingPushRef.current) {
+            flushAccountToServer();
+          }
+          return;
+        }
 
         if (res.status === 'not_found') {
           const pushed = await syncUserAccountToServer(
@@ -667,8 +751,17 @@ export function usePlayerAccount({
             localSnapshot,
             { forceOverwrite: true }
           );
-          if (!isCancelled && pushed?.user?.updatedAt) {
-            setLocalUpdatedAt(setStoredUpdatedAt(pushed.user.updatedAt));
+          if (
+            !isCancelled &&
+            mutationVersionRef.current === snapshotVersion &&
+            pushed?.user?.updatedAt
+          ) {
+            hasPendingPushRef.current = false;
+            const syncedTs = setStoredUpdatedAt(pushed.user.updatedAt);
+            localUpdatedAtRef.current = Math.max(
+              Number(localUpdatedAtRef.current || 0),
+              syncedTs
+            );
           }
         } else if (res.status === 'ok' && res.user) {
           if (isAccountStateNewer(res.user, localSnapshot)) {
@@ -678,16 +771,30 @@ export function usePlayerAccount({
               current.userCode,
               localSnapshot
             );
-            if (!isCancelled && pushed?.serverIsNewer && pushed?.user) {
-              applyServerAccountState(pushed.user);
-            } else if (!isCancelled && pushed?.user?.updatedAt) {
-              setLocalUpdatedAt(setStoredUpdatedAt(pushed.user.updatedAt));
+            if (isCancelled || mutationVersionRef.current !== snapshotVersion) {
+              isServerHydratedRef.current = true;
+              return;
+            }
+            if (pushed?.serverIsNewer && pushed?.user) {
+              if (isAccountStateNewer(pushed.user, localSnapshot)) {
+                applyServerAccountState(pushed.user);
+              }
+            } else if (pushed?.user?.updatedAt) {
+              hasPendingPushRef.current = false;
+              const syncedTs = setStoredUpdatedAt(pushed.user.updatedAt);
+              localUpdatedAtRef.current = Math.max(
+                Number(localUpdatedAtRef.current || 0),
+                syncedTs
+              );
             }
           }
         }
 
         if (!isCancelled) {
           isServerHydratedRef.current = true;
+          if (hasPendingPushRef.current) {
+            flushAccountToServer();
+          }
         }
       } finally {
         isReconcilingRef.current = false;
@@ -700,10 +807,22 @@ export function usePlayerAccount({
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'visible') {
         reconcileWithServer();
+      } else if (
+        document.visibilityState === 'hidden' &&
+        hasPendingPushRef.current
+      ) {
+        flushAccountToServer({ keepalive: true });
+      }
+    };
+
+    const handlePageHide = () => {
+      if (hasPendingPushRef.current) {
+        flushAccountToServer({ keepalive: true });
       }
     };
 
     window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('pagehide', handlePageHide);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
     const interval = setInterval(() => {
       if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
@@ -715,10 +834,11 @@ export function usePlayerAccount({
       isCancelled = true;
       reconcileFnRef.current = null;
       window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('pagehide', handlePageHide);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       clearInterval(interval);
     };
-  }, [userCode, applyServerAccountState]);
+  }, [userCode, applyServerAccountState, flushAccountToServer]);
 
   const triggerServerReconcile = useCallback(() => {
     if (typeof reconcileFnRef.current === 'function') {
@@ -734,29 +854,8 @@ export function usePlayerAccount({
       return;
     }
 
-    const timer = setTimeout(async () => {
-      const result = await syncUserAccountToServer(userCode, {
-        profile: userProfile,
-        collection,
-        favorites,
-        wikithunes,
-        stats,
-        createdAt: accountCreatedAt || undefined,
-        snapshots: getSavedStatsSnapshots(userCode).slice(-40),
-        lastDailyClaimDate,
-        freeBoostersCount,
-        lastFreeBoostersResetTime,
-        readNotifIds,
-        dismissedNotifIds,
-        clientUpdatedAt: localUpdatedAt,
-        adminOverrideAt,
-      });
-      if (result?.serverIsNewer && result?.user) {
-        applyServerAccountState(result.user);
-      } else if (result?.user?.updatedAt) {
-        const syncedTs = setStoredUpdatedAt(result.user.updatedAt);
-        setLocalUpdatedAt((prev) => Math.max(prev, syncedTs));
-      }
+    const timer = setTimeout(() => {
+      flushAccountToServer();
     }, 600);
     return () => clearTimeout(timer);
   }, [
@@ -774,7 +873,7 @@ export function usePlayerAccount({
     localUpdatedAt,
     adminOverrideAt,
     accountCreatedAt,
-    applyServerAccountState,
+    flushAccountToServer,
   ]);
 
   const todayKey = getTodayDateKey();
@@ -818,6 +917,7 @@ export function usePlayerAccount({
     }
 
     if (userCode && userCode !== LOCAL_DEV_USER_CODE) {
+      const pushVersion = mutationVersionRef.current;
       syncUserAccountToServer(userCode, {
         profile: userProfile,
         collection,
@@ -828,7 +928,22 @@ export function usePlayerAccount({
         snapshots: getSavedStatsSnapshots(userCode).slice(-40),
         lastDailyClaimDate: nowKey,
         clientUpdatedAt: now,
-      });
+      })
+        .then((res) => {
+          if (
+            mutationVersionRef.current === pushVersion &&
+            !res?.serverIsNewer &&
+            res?.user?.updatedAt
+          ) {
+            hasPendingPushRef.current = false;
+            const syncedTs = setStoredUpdatedAt(res.user.updatedAt);
+            localUpdatedAtRef.current = Math.max(
+              Number(localUpdatedAtRef.current || 0),
+              syncedTs
+            );
+          }
+        })
+        .catch(() => {});
     }
 
     soundManager.playRarityReveal('R');
@@ -990,8 +1105,9 @@ export function usePlayerAccount({
     saveLocalProfile(nextProfile, userCode);
     const now = bumpLocalUpdatedAt();
     if (userCode === LOCAL_DEV_USER_CODE) return;
+    const pushVersion = mutationVersionRef.current;
     try {
-      await syncUserAccountToServer(userCode, {
+      const res = await syncUserAccountToServer(userCode, {
         profile: nextProfile,
         collection,
         favorites,
@@ -1000,6 +1116,18 @@ export function usePlayerAccount({
         lastDailyClaimDate,
         clientUpdatedAt: now,
       });
+      if (
+        mutationVersionRef.current === pushVersion &&
+        !res?.serverIsNewer &&
+        res?.user?.updatedAt
+      ) {
+        hasPendingPushRef.current = false;
+        const syncedTs = setStoredUpdatedAt(res.user.updatedAt);
+        localUpdatedAtRef.current = Math.max(
+          Number(localUpdatedAtRef.current || 0),
+          syncedTs
+        );
+      }
     } catch {
       // ignore
     }
@@ -1024,6 +1152,9 @@ export function usePlayerAccount({
     const syncedTs = setStoredUpdatedAt(account.updatedAt || Date.now());
     skipNextPushRef.current = true;
     isServerHydratedRef.current = true;
+    hasPendingPushRef.current = false;
+    mutationVersionRef.current += 1;
+    localUpdatedAtRef.current = syncedTs;
     setLocalUpdatedAt(syncedTs);
     setUserCode(cleanCode);
     if (account.createdAt) {
@@ -1110,6 +1241,10 @@ export function usePlayerAccount({
   }, [onHydrateDarkMode, onHydrateNotifIds]);
 
   const handleLogout = useCallback(() => {
+    hasPendingPushRef.current = false;
+    isServerHydratedRef.current = false;
+    mutationVersionRef.current += 1;
+    localUpdatedAtRef.current = 0;
     clearStoredUserCode();
     setUserCode(null);
     setAccountCreatedAt(null);
@@ -1144,6 +1279,10 @@ export function usePlayerAccount({
 
   const handleDeleteAccount = useCallback(async () => {
     if (!userCode) return;
+    hasPendingPushRef.current = false;
+    isServerHydratedRef.current = false;
+    mutationVersionRef.current += 1;
+    localUpdatedAtRef.current = 0;
     if (userCode !== LOCAL_DEV_USER_CODE) {
       try {
         await deleteUserAccount(userCode);

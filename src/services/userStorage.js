@@ -398,24 +398,19 @@ export function isAccountStateNewer(candidate, baseline) {
   const candTs = Number(candidate.updatedAt || candidate.clientUpdatedAt || 0);
   const baseTs = Number(baseline.updatedAt || baseline.clientUpdatedAt || 0);
 
-  // 1. Si candidate a strictement plus de boosters ouverts ET un horodatage >= au baseline
-  if (candBoosters > baseBoosters && candTs >= baseTs) {
-    return true;
-  }
-  if (baseBoosters > candBoosters && baseTs >= candTs) {
-    return false;
+  // 1. Les compteurs de boosters ouverts et de cartes tirées sont strictement monotones
+  // (hors adminOverrideAt déjà arbitré ci-dessus) : un état plus avancé prime même en cas de décalage d'horloge.
+  if (candBoosters !== baseBoosters) {
+    return candBoosters > baseBoosters;
   }
 
-  // 2. Si candidate a strictement plus de tirages ET un horodatage >= au baseline
-  if (candDraws > baseDraws && candTs >= baseTs) {
-    return true;
-  }
-  if (baseDraws > candDraws && baseTs >= candTs) {
-    return false;
+  // 2. À nombre de boosters égal, un état ayant strictement plus de tirages enregistrés prime
+  if (candDraws !== baseDraws) {
+    return candDraws > baseDraws;
   }
 
-  // 3. Si l'un des deux a un horodatage strictement plus récent, le plus récent l'emporte
-  // (permet les suppressions et sacrifices légitimes de cartes lors des upgrades, quitte ou double ou recyclage)
+  // 3. À progression identique, si l'un des deux a un horodatage strictement plus récent, le plus récent l'emporte
+  // (permet les suppressions, favoris et sacrifices légitimes de cartes lors des upgrades, quitte ou double ou recyclage)
   if (candTs > 0 && baseTs > 0 && candTs !== baseTs) {
     return candTs > baseTs;
   }
@@ -483,7 +478,7 @@ export async function fetchServerUserAccount(code) {
  * Synchronise l'état complet du joueur vers le serveur avec protection anti-écrasement.
  * @param {string} code - Code utilisateur
  * @param {Partial<UserAccount>} data - Données à synchroniser
- * @param {{ forceOverwrite?: boolean }} [options={}] - Options de synchronisation
+ * @param {{ forceOverwrite?: boolean, keepalive?: boolean }} [options={}] - Options de synchronisation
  * @returns {Promise<{ user: UserAccount|null, serverIsNewer: boolean }|null>}
  */
 export async function syncUserAccountToServer(code, data, options = {}) {
@@ -497,17 +492,22 @@ export async function syncUserAccountToServer(code, data, options = {}) {
 
   saveToLocalDirectoryFallback();
 
+  const bodyStr = JSON.stringify({
+    code: cleanCode,
+    ...data,
+    clientUpdatedAt,
+    forceOverwrite: Boolean(options.forceOverwrite),
+  });
+  // La limite navigateur pour fetch keepalive est ~64 Ko : ne l'activer que sous ce seuil
+  const useKeepalive = Boolean(options.keepalive && bodyStr.length < 60000);
+
   try {
     const res = await fetch(`/api/users/${encodeURIComponent(cleanCode)}`, {
       method: 'POST',
       headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       cache: 'no-store',
-      body: JSON.stringify({
-        code: cleanCode,
-        ...data,
-        clientUpdatedAt,
-        forceOverwrite: Boolean(options.forceOverwrite),
-      }),
+      keepalive: useKeepalive,
+      body: bodyStr,
     });
     if (!res.ok) return null;
     const json = await res.json();
