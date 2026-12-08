@@ -78,7 +78,7 @@ export default function ProfileHeader({
             </div>
           </button>
 
-          {myAvatarWiki.url && myAvatarWiki.title !== 'Wikipédia' && (
+          {myAvatarWiki?.url && myAvatarWiki?.title && (
             <a
               href={myAvatarWiki.url}
               target="_blank"

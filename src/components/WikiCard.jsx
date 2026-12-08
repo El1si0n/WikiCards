@@ -374,6 +374,7 @@ function WikiCard({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
+                    e.currentTarget.blur();
                     onToggleFavorite(card.id);
                   }}
                   aria-label="Ajouter aux favoris"

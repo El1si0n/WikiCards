@@ -350,30 +350,48 @@ export default function useSocialHub({
 
   const peerAvatarWiki = useMemo(() => {
     const av = activePeerProfile?.avatar || '';
-    if (!av) {
-      return {
-        title: 'Wikipédia',
-        url: 'https://fr.wikipedia.org/wiki/Wikip%C3%A9dia:Accueil_principal',
-      };
+    if (!av || av.includes('icons/wikipedia.png')) {
+      return { title: null, url: null };
     }
-    try {
-      const match = av.match(/\/([^/?#]+)\.(jpg|jpeg|png|gif|svg|webp)/i);
-      if (match && match[1]) {
-        let rawTitle = decodeURIComponent(match[1]);
-        rawTitle = rawTitle.replace(/^\d+px-/, '').replace(/_/g, ' ');
+
+    const baseAv = av.split('?')[0];
+    const matchingCard = peerCollection.find(
+      (c) =>
+        c?.image === av ||
+        (c?.image && baseAv && c.image.split('?')[0] === baseAv)
+    );
+    if (matchingCard) {
+      const cardUrl =
+        matchingCard.url &&
+        /^https?:\/\/[a-z-]+\.wikipedia\.org\/wiki\//i.test(matchingCard.url)
+          ? matchingCard.url
+          : matchingCard.title
+          ? `https://fr.wikipedia.org/wiki/${encodeURIComponent(
+              matchingCard.title.replace(/ /g, '_')
+            )}`
+          : null;
+      if (cardUrl) {
         return {
-          title: rawTitle,
-          url: `https://fr.wikipedia.org/wiki/${encodeURIComponent(rawTitle)}`,
+          title: matchingCard.title || 'Article Wikipédia',
+          url: cardUrl,
         };
       }
-    } catch {
-      // ignore
     }
-    return {
-      title: 'Wikipédia',
-      url: 'https://fr.wikipedia.org/wiki/Wikip%C3%A9dia:Accueil_principal',
-    };
-  }, [activePeerProfile]);
+
+    if (
+      activePeerProfile?.avatarUrl &&
+      /^https?:\/\/[a-z-]+\.wikipedia\.org\/wiki\//i.test(
+        activePeerProfile.avatarUrl
+      )
+    ) {
+      return {
+        title: activePeerProfile.avatarTitle || 'Article Wikipédia',
+        url: activePeerProfile.avatarUrl,
+      };
+    }
+
+    return { title: null, url: null };
+  }, [activePeerProfile, peerCollection]);
 
   const peerStats = useMemo(() => {
     const raw = isSelectedPeerMe ? stats : selectedPeer?.stats || {};

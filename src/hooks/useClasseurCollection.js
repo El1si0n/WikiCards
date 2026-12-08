@@ -13,15 +13,75 @@ const RARITY_ORDER = { L: 6, UR: 5, SR: 4, R: 3, PC: 2, C: 1 };
  * @param {object} params
  * @param {import('../types').Card[]} params.collection
  * @param {string[]} params.favorites
+ * @param {(cardId: string) => void} [params.onToggleFavorite]
  * @param {string} params.searchQuery
  * @param {(selectedCounts: Record<string, number>, gain: number) => void} [params.onRecycleCards]
  */
-export function useClasseurCollection({ collection = [], favorites = [], searchQuery = '', onRecycleCards }) {
-  const [selectedRarityFilter, setSelectedRarityFilter] = useState('ALL');
-  const [selectedThemeFilter, setSelectedThemeFilter] = useState('ALL');
-  const [sortBy, setSortBy] = useState('rarity_desc');
+export function useClasseurCollection({
+  collection = [],
+  favorites = [],
+  onToggleFavorite,
+  searchQuery = '',
+  onRecycleCards,
+}) {
+  const [selectedRarityFilter, setSelectedRarityFilterState] = useState('ALL');
+  const [selectedThemeFilter, setSelectedThemeFilterState] = useState('ALL');
+  const [sortBy, setSortByState] = useState('rarity_desc');
   const [isRecycleMode, setIsRecycleMode] = useState(false);
   const [selectedRecycleCounts, setSelectedRecycleCounts] = useState({});
+
+  // Figer l'ordre des favoris pendant la consultation pour éviter qu'un clic sur ★
+  // ne téléporte la carte (et le scroll) tout en haut du classeur.
+  const [pinnedSortFavorites, setPinnedSortFavorites] = useState(() => favorites);
+  const [prevSearchQuery, setPrevSearchQuery] = useState(searchQuery);
+  const [prevFavorites, setPrevFavorites] = useState(favorites);
+  const [pendingInPlaceToggle, setPendingInPlaceToggle] = useState(false);
+
+  if (searchQuery !== prevSearchQuery) {
+    setPrevSearchQuery(searchQuery);
+    setPinnedSortFavorites(favorites);
+  }
+
+  if (favorites !== prevFavorites) {
+    setPrevFavorites(favorites);
+    if (pendingInPlaceToggle) {
+      setPendingInPlaceToggle(false);
+    } else {
+      setPinnedSortFavorites(favorites);
+    }
+  }
+
+  const setSelectedRarityFilter = useCallback(
+    (next) => {
+      setSelectedRarityFilterState(next);
+      setPinnedSortFavorites(favorites);
+    },
+    [favorites]
+  );
+
+  const setSelectedThemeFilter = useCallback(
+    (next) => {
+      setSelectedThemeFilterState(next);
+      setPinnedSortFavorites(favorites);
+    },
+    [favorites]
+  );
+
+  const setSortBy = useCallback(
+    (next) => {
+      setSortByState(next);
+      setPinnedSortFavorites(favorites);
+    },
+    [favorites]
+  );
+
+  const handleToggleFavoriteInPlace = useCallback(
+    (cardId) => {
+      setPendingInPlaceToggle(true);
+      onToggleFavorite?.(cardId);
+    },
+    [onToggleFavorite]
+  );
 
   const handleToggleSelectForRecycle = useCallback((card) => {
     const cardIdStr = String(card.id);
@@ -93,7 +153,7 @@ export function useClasseurCollection({ collection = [], favorites = [], searchQ
       return matchesRarity && matchesTheme && matchesSearch;
     });
 
-    const favSet = new Set(favorites);
+    const favSet = new Set(pinnedSortFavorites);
 
     return [...filtered].sort((a, b) => {
       const aFav = favSet.has(a.id) ? 1 : 0;
@@ -128,7 +188,7 @@ export function useClasseurCollection({ collection = [], favorites = [], searchQ
           return 0;
       }
     });
-  }, [collection, selectedRarityFilter, selectedThemeFilter, favorites, searchQuery, sortBy]);
+  }, [collection, selectedRarityFilter, selectedThemeFilter, pinnedSortFavorites, searchQuery, sortBy]);
 
   return {
     selectedRarityFilter,
@@ -144,6 +204,7 @@ export function useClasseurCollection({ collection = [], favorites = [], searchQ
     handleToggleSelectForRecycle,
     handleConfirmRecycleSelection,
     handleToggleRecycleMode,
+    handleToggleFavoriteInPlace,
     themeCounts,
     filteredAndSortedCollection,
   };

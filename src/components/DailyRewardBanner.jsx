@@ -46,23 +46,24 @@ export default function DailyRewardBanner({
 
       {/* Bannière d'annonce Bourse de recherche quotidienne (si disponible) */}
       {isDailyRewardAvailable && (
-        <div className="mb-4 bg-[#eaf3ff] border border-[#3366cc] rounded-[2px] p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[13px]">
-          <div className="flex items-start sm:items-center gap-3">
-            <div className="w-8 h-8 rounded-[2px] bg-[#3366cc] text-white flex items-center justify-center shrink-0">
-              <Gift className="w-4 h-4" />
+        <div className="mb-4 bg-[#eaf3ff] border border-[#3366cc] rounded-[2px] px-2.5 py-2.5 sm:p-4 flex items-center justify-between gap-2 sm:gap-3 text-[13px]">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-[2px] bg-[#3366cc] text-white flex items-center justify-center shrink-0">
+              <Gift className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </div>
-            <div>
-              <strong className="text-[#101418] font-bold">
+            <strong className="text-[#101418] font-bold text-[12px] sm:text-[13px] leading-tight truncate">
+              <span className="sm:hidden">Bourse quotidienne</span>
+              <span className="hidden sm:inline">
                 Bourse de recherche quotidienne disponible !
-              </strong>
-            </div>
+              </span>
+            </strong>
           </div>
           <button
             type="button"
             onClick={onClaimDailyReward}
-            className="wiki-casino-btn wiki-casino-btn--primary !min-h-[32px] !py-1 !px-3.5 text-[12.5px] font-bold shrink-0 inline-flex items-center gap-1.5 self-start sm:self-auto shadow-xs"
+            className="wiki-casino-btn wiki-casino-btn--primary !min-h-[30px] sm:!min-h-[32px] !py-1 !px-2.5 sm:!px-3.5 text-[11.5px] sm:text-[12.5px] font-bold shrink-0 inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shadow-xs"
           >
-            <Gift className="w-3.5 h-3.5" />
+            <Gift className="w-3.5 h-3.5 shrink-0" />
             <span>Réclamer +{DAILY_REWARD_AMOUNT} ₩</span>
           </button>
         </div>

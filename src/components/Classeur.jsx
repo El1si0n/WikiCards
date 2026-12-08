@@ -45,11 +45,13 @@ export default function Classeur({
     handleToggleSelectForRecycle,
     handleConfirmRecycleSelection,
     handleToggleRecycleMode,
+    handleToggleFavoriteInPlace,
     themeCounts,
     filteredAndSortedCollection,
   } = useClasseurCollection({
     collection,
     favorites,
+    onToggleFavorite,
     searchQuery,
     onRecycleCards,
   });
@@ -184,7 +186,7 @@ export default function Classeur({
                 card={card}
                 compact={true}
                 isFavorite={favorites.includes(card.id)}
-                onToggleFavorite={onToggleFavorite}
+                onToggleFavorite={handleToggleFavoriteInPlace}
                 duplicateCount={card.count || 1}
                 isRecycleMode={isRecycleMode}
                 isSelectedForRecycle={cardQty > 0}

@@ -56,28 +56,41 @@ export default function PeerProfileView({
       {/* Identité & statistiques du joueur visité */}
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 pb-4 border-b border-[#eaecf0] dark:border-[#2d3542]">
-          <a
-            href={peerAvatarWiki.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="group relative w-[80px] h-[80px] rounded-[2px] border border-[#a2a9b1] dark:border-[#3a4454] hover:border-[#3366cc] bg-[#f8f9fa] dark:bg-[#1a202c] p-1 shrink-0 flex items-center justify-center overflow-hidden cursor-pointer transition-all shadow-xs"
-            title={`Ouvrir l'article Wikipédia « ${peerAvatarWiki.title} » dans un nouvel onglet`}
-          >
-            <img
-              src={
-                activePeerProfile?.avatar ||
-                'https://fr.wikipedia.org/static/images/icons/wikipedia.png'
-              }
-              alt={peerAvatarWiki.title}
-              className="w-full h-full object-cover rounded-[1px] transition-transform duration-200 group-hover:scale-105"
-            />
-            <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center text-white p-1 text-center">
-              <ExternalLink className="w-4 h-4 mb-0.5 text-white" />
-              <span className="text-[10px] font-bold leading-tight line-clamp-1 max-w-[70px] text-white">
-                Wikipédia
-              </span>
+          {peerAvatarWiki?.url ? (
+            <a
+              href={peerAvatarWiki.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group relative w-[80px] h-[80px] rounded-[2px] border border-[#a2a9b1] dark:border-[#3a4454] hover:border-[#3366cc] bg-[#f8f9fa] dark:bg-[#1a202c] p-1 shrink-0 flex items-center justify-center overflow-hidden cursor-pointer transition-all shadow-xs"
+              title={`Ouvrir l'article Wikipédia « ${peerAvatarWiki.title} » dans un nouvel onglet`}
+            >
+              <img
+                src={
+                  activePeerProfile?.avatar ||
+                  'https://fr.wikipedia.org/static/images/icons/wikipedia.png'
+                }
+                alt={peerAvatarWiki.title || activePeerProfile?.username || 'Avatar'}
+                className="w-full h-full object-cover rounded-[1px] transition-transform duration-200 group-hover:scale-105"
+              />
+              <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center text-white p-1 text-center">
+                <ExternalLink className="w-4 h-4 mb-0.5 text-white" />
+                <span className="text-[10px] font-bold leading-tight line-clamp-1 max-w-[70px] text-white">
+                  Wikipédia
+                </span>
+              </div>
+            </a>
+          ) : (
+            <div className="relative w-[80px] h-[80px] rounded-[2px] border border-[#a2a9b1] dark:border-[#3a4454] bg-[#f8f9fa] dark:bg-[#1a202c] p-1 shrink-0 flex items-center justify-center overflow-hidden shadow-xs">
+              <img
+                src={
+                  activePeerProfile?.avatar ||
+                  'https://fr.wikipedia.org/static/images/icons/wikipedia.png'
+                }
+                alt={activePeerProfile?.username || 'Avatar'}
+                className="w-full h-full object-cover rounded-[1px]"
+              />
             </div>
-          </a>
+          )}
           <div className="flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2.5">
               <h3 className="wiki-serif text-[22px] font-normal text-[#101418] dark:text-white m-0 leading-tight">

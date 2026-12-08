@@ -38,7 +38,7 @@ export const DAILY_REWARD_AMOUNT = 550; // Bourse journalière augmentée à 550
 export const SHINY_RECYCLE_MULTIPLIER = 3;
 export const ICONIC_PACK_CHANCE = 0.005; // 0,5 % de chance (1 sur 200 boosters) que le prochain booster soit un Booster Iconique
 export const FREE_SURPRISE_PACK_CHANCE = 0.05; // 5 % de chance que le prochain booster soit offert (0 ₩)
-export const SEASONAL_PACK_CHANCE = 0.25; // 25 % de chance (max <= 30 %) d'obtenir le booster saisonnier pendant sa période
+export const SEASONAL_PACK_CHANCE = 0.20; // 20 % de chance d'obtenir le booster saisonnier pendant sa période
 
 export const RARITY_TIERS = [
   {
@@ -403,7 +403,7 @@ export function getActiveSeasonalBoosterType(date = new Date()) {
  * Tire aléatoirement le prochain type de booster selon les probabilités officielles :
  * - 0,5 % : Booster Iconique ('iconic')
  * - 5 % : Booster Offert ('free_surprise', 0 ₩)
- * - 25 % (si période active, max <= 30 %) : Booster Saisonnier de la période
+ * - 20 % (si période active) : Booster Saisonnier de la période
  * - Reste : Booster Standard ('standard')
  *
  * @param {Date} [date=new Date()] - Date courante pour la détection saisonnière

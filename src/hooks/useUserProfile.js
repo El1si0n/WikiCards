@@ -247,30 +247,41 @@ export default function useUserProfile({
   const myAvatarWiki = useMemo(() => {
     const av = profile?.avatar;
     if (!av || av.includes('icons/wikipedia.png')) {
-      return { url: 'https://fr.wikipedia.org/', title: 'Wikipédia' };
+      return { url: null, title: null };
     }
-    if (profile?.avatarUrl) {
+    const baseAv = av.split('?')[0];
+    const card = collection.find(
+      (c) =>
+        c.image === av ||
+        (c.image && baseAv && c.image.split('?')[0] === baseAv)
+    );
+    if (card) {
+      const cardUrl =
+        card.url &&
+        /^https?:\/\/[a-z-]+\.wikipedia\.org\/wiki\//i.test(card.url)
+          ? card.url
+          : card.title
+          ? `https://fr.wikipedia.org/wiki/${encodeURIComponent(
+              card.title.replace(/ /g, '_')
+            )}`
+          : null;
+      if (cardUrl) {
+        return {
+          url: cardUrl,
+          title: card.title || 'Article Wikipédia',
+        };
+      }
+    }
+    if (
+      profile?.avatarUrl &&
+      /^https?:\/\/[a-z-]+\.wikipedia\.org\/wiki\//i.test(profile.avatarUrl)
+    ) {
       return {
         url: profile.avatarUrl,
         title: profile.avatarTitle || 'Article Wikipédia',
       };
     }
-    const card = collection.find(
-      (c) =>
-        c.image === av ||
-        (c.image && av && c.image.split('?')[0] === av.split('?')[0])
-    );
-    if (card) {
-      return {
-        url:
-          card.url ||
-          `https://fr.wikipedia.org/wiki/${encodeURIComponent(
-            card.title.replace(/ /g, '_')
-          )}`,
-        title: card.title,
-      };
-    }
-    return { url: 'https://fr.wikipedia.org/', title: 'Wikipédia' };
+    return { url: null, title: null };
   }, [profile?.avatar, profile?.avatarUrl, profile?.avatarTitle, collection]);
 
   const commitShelvesUpdate = (nextShelves) => {
