@@ -24,6 +24,29 @@ import ProfileStatsGrid from '../profile/ProfileStatsGrid';
  * @param {function(string): void} props.onOpenHistoryMetric - Callback d'ouverture de l'historique Trade Republic
  * @returns {JSX.Element} Vue complète du profil pair
  */
+const DEFAULT_WIKI_AVATAR =
+  'https://fr.wikipedia.org/static/images/icons/wikipedia.png';
+
+function getSafePeerAvatarUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return DEFAULT_WIKI_AVATAR;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.toLowerCase();
+    if (
+      parsed.protocol === 'https:' &&
+      (host === 'wikimedia.org' ||
+        host.endsWith('.wikimedia.org') ||
+        host === 'wikipedia.org' ||
+        host.endsWith('.wikipedia.org'))
+    ) {
+      return parsed.href;
+    }
+  } catch {
+    // URL externe non autorisée
+  }
+  return DEFAULT_WIKI_AVATAR;
+}
+
 export default function PeerProfileView({
   activePeerProfile,
   selectedPeer,
@@ -51,6 +74,8 @@ export default function PeerProfileView({
       ? peerCollection.length
       : selectedPeer?.uniqueCardsCount || 0;
 
+  const safeAvatarUrl = getSafePeerAvatarUrl(activePeerProfile?.avatar);
+
   return (
     <div className="space-y-6">
       {/* Identité & statistiques du joueur visité */}
@@ -65,10 +90,7 @@ export default function PeerProfileView({
               title={`Ouvrir l'article Wikipédia « ${peerAvatarWiki.title} » dans un nouvel onglet`}
             >
               <img
-                src={
-                  activePeerProfile?.avatar ||
-                  'https://fr.wikipedia.org/static/images/icons/wikipedia.png'
-                }
+                src={safeAvatarUrl}
                 alt={peerAvatarWiki.title || activePeerProfile?.username || 'Avatar'}
                 className="w-full h-full object-cover rounded-[1px] transition-transform duration-200 group-hover:scale-105"
               />
@@ -82,10 +104,7 @@ export default function PeerProfileView({
           ) : (
             <div className="relative w-[80px] h-[80px] rounded-[2px] border border-[#a2a9b1] dark:border-[#3a4454] bg-[#f8f9fa] dark:bg-[#1a202c] p-1 shrink-0 flex items-center justify-center overflow-hidden shadow-xs">
               <img
-                src={
-                  activePeerProfile?.avatar ||
-                  'https://fr.wikipedia.org/static/images/icons/wikipedia.png'
-                }
+                src={safeAvatarUrl}
                 alt={activePeerProfile?.username || 'Avatar'}
                 className="w-full h-full object-cover rounded-[1px]"
               />
@@ -149,7 +168,9 @@ export default function PeerProfileView({
         <h3 className="wiki-smallcaps mb-1">Étagères de collections</h3>
         <div className="space-y-5">
           {resolvedShelves.map((shelf) => {
-            return (
+            const safeAvatarUrl = getSafePeerAvatarUrl(activePeerProfile?.avatar);
+
+  return (
               <div
                 key={shelf.id}
                 className="bg-[#f8f9fa] dark:bg-[#14181f] border border-[#c8ccd1] dark:border-[#363e4a] rounded-[3px] p-3 sm:p-4"
@@ -166,7 +187,9 @@ export default function PeerProfileView({
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3 sm:gap-4 justify-items-center pb-2">
                   {[0, 1, 2, 3, 4, 5].map((idx) => {
                     const card = shelf.cards?.[idx] || null;
-                    return (
+                    const safeAvatarUrl = getSafePeerAvatarUrl(activePeerProfile?.avatar);
+
+  return (
                       <div
                         key={idx}
                         className="w-full max-w-[230px] flex flex-col items-center"

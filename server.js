@@ -1,3 +1,9 @@
+/**
+ * @file Rôle : Serveur HTTP Node.js autonome de production servant l'API `/api/*` et le bundle SPA Vite avec en-têtes de sécurité CSP.
+ * Dépendances : `node:http`, `node:fs`, `node:path`, `node:url`, `./server/apiHandler.js`.
+ * Effets de bord : Écoute réseau TCP sur `HOST:PORT`, lecture de `dist/` et application des politiques de sécurité HTTP.
+ */
+
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,16 +12,54 @@ import { handleApiRequest } from './server/apiHandler.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DIST_DIR = path.join(__dirname, 'dist');
+const DIST_DIR = path.resolve(__dirname, 'dist');
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
+
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' https://static.cloudflareinsights.com",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://*.wikipedia.org https://wikipedia.org https://*.wikimedia.org https://wikimedia.org",
+  "connect-src 'self' https://*.wikipedia.org https://wikipedia.org https://*.wikimedia.org https://wikimedia.org https://cloudflareinsights.com",
+  "font-src 'self' data:",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+].join('; ');
+
+/**
+ * Applique les en-têtes HTTP de sécurité standards (anti-sniffing, anti-clickjacking, Referrer-Policy et CSP sur HTML).
+ *
+ * @param {import('node:http').ServerResponse} res - Réponse HTTP sortante
+ * @param {boolean} [includeCsp=false] - Inclure la Content-Security-Policy complète pour les documents HTML
+ */
+function applySecurityHeaders(res, includeCsp = false) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader(
+    'Permissions-Policy',
+    'camera=(), microphone=(), geolocation=()'
+  );
+  if (includeCsp) {
+    res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+  }
+}
 
 // Empêche le processus de crasher en cas d'erreur asynchrone non interceptée
 process.on('uncaughtException', (err) => {
   console.error('[WikiCards Server] Uncaught Exception:', err);
 });
 process.on('unhandledRejection', (reason, promise) => {
-  console.error('[WikiCards Server] Unhandled Rejection at:', promise, 'reason:', reason);
+  console.error(
+    '[WikiCards Server] Unhandled Rejection at:',
+    promise,
+    'reason:',
+    reason
+  );
 });
 
 const MIME_TYPES = {
@@ -44,6 +88,7 @@ const server = http.createServer(async (req, res) => {
   ) {
     if (!res.headersSent) {
       res.statusCode = 200;
+      applySecurityHeaders(res, false);
       res.setHeader('Content-Type', 'text/plain; charset=utf-8');
       res.end('OK');
     }
@@ -58,6 +103,7 @@ const server = http.createServer(async (req, res) => {
       console.error('[WikiCards API Error]:', apiErr);
       if (!res.headersSent) {
         res.statusCode = 500;
+        applySecurityHeaders(res, false);
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         res.end(JSON.stringify({ ok: false, error: 'Erreur serveur API' }));
       }
@@ -73,9 +119,10 @@ const server = http.createServer(async (req, res) => {
   if (!fs.existsSync(DIST_DIR)) {
     if (!res.headersSent) {
       res.statusCode = 503;
+      applySecurityHeaders(res, true);
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.end(
-        '<h1>WikiCards en cours d\'initialisation</h1><p>Veuillez d\'abord lancer <code>npm run build</code> avant de démarrer le serveur.</p>'
+        "<h1>WikiCards en cours d'initialisation</h1><p>Veuillez d'abord lancer <code>npm run build</code> avant de démarrer le serveur.</p>"
       );
     }
     return;
@@ -91,10 +138,14 @@ const server = http.createServer(async (req, res) => {
     let reqPath = decodeURIComponent(parsedUrl.pathname);
     if (reqPath === '/') reqPath = '/index.html';
 
-    let filePath = path.join(DIST_DIR, reqPath);
-    if (!filePath.startsWith(DIST_DIR)) {
+    const filePath = path.resolve(DIST_DIR, `.${reqPath}`);
+    if (
+      filePath !== DIST_DIR &&
+      !filePath.startsWith(`${DIST_DIR}${path.sep}`)
+    ) {
       if (!res.headersSent) {
         res.statusCode = 403;
+        applySecurityHeaders(res, false);
         res.end('Accès interdit');
       }
       return;
@@ -104,7 +155,7 @@ const server = http.createServer(async (req, res) => {
     if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
       if (res.headersSent) return;
       const ext = path.extname(filePath).toLowerCase();
-      res.setHeader('Access-Control-Allow-Origin', '*');
+      applySecurityHeaders(res, ext === '.html');
       res.setHeader(
         'Content-Type',
         MIME_TYPES[ext] || 'application/octet-stream'
@@ -135,6 +186,7 @@ const server = http.createServer(async (req, res) => {
     if (hasFileExt) {
       if (!res.headersSent) {
         res.statusCode = 404;
+        applySecurityHeaders(res, false);
         res.setHeader('Content-Type', 'text/plain; charset=utf-8');
         res.end('Fichier introuvable');
       }
@@ -145,7 +197,7 @@ const server = http.createServer(async (req, res) => {
     const indexPath = path.join(DIST_DIR, 'index.html');
     if (fs.existsSync(indexPath)) {
       if (!res.headersSent) {
-        res.setHeader('Access-Control-Allow-Origin', '*');
+        applySecurityHeaders(res, true);
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         res.setHeader('Pragma', 'no-cache');
@@ -165,13 +217,15 @@ const server = http.createServer(async (req, res) => {
 
     if (!res.headersSent) {
       res.statusCode = 404;
+      applySecurityHeaders(res, false);
       res.end('Fichier non trouvé');
     }
   } catch (err) {
     console.error('[WikiCards Request Error]:', err);
     if (!res.headersSent) {
       res.statusCode = 500;
-      res.end(`Erreur serveur: ${err?.message || 'Erreur inconnue'}`);
+      applySecurityHeaders(res, false);
+      res.end('Erreur interne du serveur');
     }
   }
 });

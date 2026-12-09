@@ -1,17 +1,25 @@
 /**
- * @file Rôle : Moteur de persistance SQLite natif (`node:sqlite` en mode WAL) avec migration automatique des anciens fichiers JSON et cache d'annuaire.
- * Dépendances : `node:fs`, `node:path`, `node:sqlite`, `./validators.js`.
- * Effets de bord : Création/ouverture de `data/wikicards.db` (WAL), migration unique des anciens JSON et requêtes SQL transactionnelles.
+ * @file Rôle : Moteur de persistance SQLite natif (`node:sqlite` en mode WAL) avec secret `publicId`, migration/assainissement automatique et cache d'annuaire.
+ * Dépendances : `node:fs`, `node:path`, `node:crypto`, `node:sqlite`, `./validators.js`.
+ * Effets de bord : Création/ouverture de `data/wikicards.db` (WAL) et `data/.server_secret`, assainissement au démarrage et requêtes SQL transactionnelles.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import {
   sanitizeCode,
+  setPublicIdSecret,
   isValidUserCode,
   toPublicUserId,
   isPublicUserId,
+  isValidCard,
+  sanitizeCardObject,
+  sanitizeUserPayload,
+  stripSnapshotSecrets,
+  isAllowedWikiMediaUrl,
+  isAllowedWikiArticleUrl,
 } from './validators.js';
 
 const memoryLocks = new Map();
@@ -23,12 +31,55 @@ export const dataDir = process.env.DATA_DIR
 
 export const usersDir = path.join(dataDir, 'users');
 export const dbFile = path.join(dataDir, 'wikicards.db');
+export const serverSecretFile = path.join(dataDir, '.server_secret');
 export const tradesFile = path.join(dataDir, 'trades.json');
 export const marketFile = path.join(dataDir, 'market.json');
+
+const DEFAULT_AVATAR_URL =
+  'https://fr.wikipedia.org/static/images/icons/wikipedia.png';
+const MAX_RESOLVED_KV_HISTORY = 300;
 
 let dbInstance = null;
 let cachedSummaries = null;
 let transactionDepth = 0;
+let serverSecretInitialized = false;
+
+/**
+ * Charge ou génère de façon persistante le secret cryptographique local (`data/.server_secret`)
+ * servant à saler les identifiants publics `PUB-XXXXXXXX`.
+ */
+function ensureServerSecretLoaded() {
+  if (serverSecretInitialized) return;
+  serverSecretInitialized = true;
+
+  if (
+    typeof process.env.PUBLIC_ID_SECRET === 'string' &&
+    process.env.PUBLIC_ID_SECRET.trim().length >= 16
+  ) {
+    setPublicIdSecret(process.env.PUBLIC_ID_SECRET.trim());
+    return;
+  }
+
+  ensureDir();
+  try {
+    if (fs.existsSync(serverSecretFile)) {
+      const saved = fs.readFileSync(serverSecretFile, 'utf-8').trim();
+      if (saved.length >= 32) {
+        setPublicIdSecret(saved);
+        return;
+      }
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(serverSecretFile, generated, {
+      encoding: 'utf-8',
+      mode: 0o600,
+    });
+    setPublicIdSecret(generated);
+  } catch {
+    // Repli mémoire aléatoire si le système de fichiers bloque l'écriture du fichier caché
+    setPublicIdSecret(crypto.randomBytes(32).toString('hex'));
+  }
+}
 
 /**
  * Enregistre une fonction de rappel appelée lors de la modification d'un profil joueur pour vider le cache d'annuaire.
@@ -183,16 +234,26 @@ export function buildUserDirectorySummary(userObj) {
     collectionValue += base * mult * qty;
   }
 
+  const rawUsername = String(userObj?.profile?.username || '').trim().slice(0, 40);
+  const safeUsername =
+    !rawUsername || isValidUserCode(rawUsername) ? 'Wikipédien' : rawUsername;
+  const rawAvatar = String(userObj?.profile?.avatar || '').trim();
+  const safeAvatar = isAllowedWikiMediaUrl(rawAvatar)
+    ? rawAvatar
+    : DEFAULT_AVATAR_URL;
+  const rawAvatarUrl = String(userObj?.profile?.avatarUrl || '').trim();
+  const safeAvatarUrl = isAllowedWikiArticleUrl(rawAvatarUrl)
+    ? rawAvatarUrl
+    : '';
+
   return {
     code: cleanCode,
     publicId: toPublicUserId(cleanCode),
-    username: userObj?.profile?.username || 'Wikipédien',
-    avatar:
-      userObj?.profile?.avatar ||
-      'https://fr.wikipedia.org/static/images/icons/wikipedia.png',
-    avatarTitle: userObj?.profile?.avatarTitle || '',
-    avatarUrl: userObj?.profile?.avatarUrl || '',
-    bio: userObj?.profile?.bio || '',
+    username: safeUsername,
+    avatar: safeAvatar,
+    avatarTitle: String(userObj?.profile?.avatarTitle || '').slice(0, 200),
+    avatarUrl: safeAvatarUrl,
+    bio: String(userObj?.profile?.bio || '').slice(0, 500),
     showcaseIds,
     showcaseCards,
     shelves: resolvedShelves,
@@ -209,9 +270,7 @@ export function buildUserDirectorySummary(userObj) {
     wikithunes: typeof userObj?.wikithunes === 'number' ? userObj.wikithunes : 0,
     stats: userObj?.stats || {},
     createdAt: userObj?.createdAt || 0,
-    snapshots: Array.isArray(userObj?.snapshots)
-      ? userObj.snapshots.slice(-30)
-      : [],
+    snapshots: stripSnapshotSecrets(userObj?.snapshots, 30),
     updatedAt: Number(userObj?.updatedAt || 0),
   };
 }
@@ -320,12 +379,187 @@ function migrateLegacyJsonFiles(db) {
 }
 
 /**
+ * Réindexe les `public_id` salés, purge tout `userCode` des résumés publics `summary_json`
+ * et nettoie les éventuelles cartes forgées hors-Wikipédia dans `users`, `market` et `trades`.
+ *
+ * @param {DatabaseSync} db - Instance SQLite ouverte
+ */
+function reconcileDatabaseSecurity(db) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const rows = db
+      .prepare('SELECT code, public_id, updated_at, data_json, summary_json FROM users')
+      .all();
+    const updateStmt = db.prepare(`
+      UPDATE users
+      SET public_id = ?, data_json = ?, summary_json = ?
+      WHERE code = ?
+    `);
+    const deleteInvalidUserStmt = db.prepare('DELETE FROM users WHERE code = ?');
+
+    for (const row of rows) {
+      const cleanCode = sanitizeCode(row.code);
+      if (!isValidUserCode(cleanCode)) {
+        deleteInvalidUserStmt.run(row.code);
+        continue;
+      }
+      let parsed = null;
+      try {
+        parsed = JSON.parse(row.data_json);
+      } catch {
+        continue;
+      }
+      if (!parsed || typeof parsed !== 'object') continue;
+
+      const expectedPublicId = toPublicUserId(cleanCode);
+      const sanitizedPayload = sanitizeUserPayload(parsed, parsed);
+      if (Array.isArray(sanitizedPayload.snapshots)) {
+        sanitizedPayload.snapshots = sanitizedPayload.snapshots.map((s) => ({
+          ...s,
+          userCode: cleanCode,
+        }));
+      }
+
+      const nextData = {
+        ...sanitizedPayload,
+        code: cleanCode,
+        publicId: expectedPublicId,
+        createdAt: Number(parsed.createdAt) || Number(row.updated_at) || Date.now(),
+        updatedAt: Number(parsed.updatedAt) || Number(row.updated_at) || Date.now(),
+      };
+      if (Number(parsed.adminOverrideAt) > 0) {
+        nextData.adminOverrideAt = Number(parsed.adminOverrideAt);
+      }
+
+      const nextSummary = buildUserDirectorySummary(nextData);
+      const nextDataJson = JSON.stringify(nextData);
+      const nextSummaryJson = JSON.stringify(nextSummary);
+
+      if (
+        row.public_id !== expectedPublicId ||
+        row.data_json !== nextDataJson ||
+        row.summary_json !== nextSummaryJson
+      ) {
+        updateStmt.run(expectedPublicId, nextDataJson, nextSummaryJson, row.code);
+      }
+    }
+
+    // Assainissement des registres market et trades (retrait des cartes forgées ou pseudos exposant un WIKI-*)
+    const getKvStmt = db.prepare('SELECT data_json FROM kv_store WHERE key = ?');
+    const setKvStmt = db.prepare(
+      'UPDATE kv_store SET data_json = ?, updated_at = ? WHERE key = ?'
+    );
+
+    const marketRow = getKvStmt.get('market');
+    if (marketRow?.data_json) {
+      try {
+        const rawListings = JSON.parse(marketRow.data_json);
+        if (Array.isArray(rawListings)) {
+          const cleanListings = rawListings
+            .filter((l) => l && typeof l === 'object' && isValidCard(l.card))
+            .map((l) => ({
+              ...l,
+              sellerUsername:
+                !l.sellerUsername || isValidUserCode(l.sellerUsername)
+                  ? 'Wikipédien'
+                  : String(l.sellerUsername).slice(0, 40),
+              sellerAvatar: isAllowedWikiMediaUrl(l.sellerAvatar)
+                ? l.sellerAvatar
+                : DEFAULT_AVATAR_URL,
+              highestBidderUsername: l.highestBidderUsername
+                ? isValidUserCode(l.highestBidderUsername)
+                  ? 'Wikipédien'
+                  : String(l.highestBidderUsername).slice(0, 40)
+                : null,
+              buyerUsername: l.buyerUsername
+                ? isValidUserCode(l.buyerUsername)
+                  ? 'Wikipédien'
+                  : String(l.buyerUsername).slice(0, 40)
+                : l.buyerUsername,
+              card: { ...sanitizeCardObject(l.card), count: 1 },
+            }));
+          const nextMarketJson = JSON.stringify(cleanListings);
+          if (nextMarketJson !== marketRow.data_json) {
+            setKvStmt.run(nextMarketJson, Date.now(), 'market');
+          }
+        }
+      } catch {
+        // Ignorer
+      }
+    }
+
+    const tradesRow = getKvStmt.get('trades');
+    if (tradesRow?.data_json) {
+      try {
+        const rawTrades = JSON.parse(tradesRow.data_json);
+        if (Array.isArray(rawTrades)) {
+          const sanitizeTradeEntry = (entry) => {
+            const rawCard = entry?.card || entry;
+            if (!isValidCard(rawCard)) return null;
+            const cleanCard = sanitizeCardObject(rawCard);
+            const qty = Math.max(1, Math.min(99, Math.floor(Number(entry?.qty) || 1)));
+            return { id: cleanCard.id, card: { ...cleanCard, count: 1 }, qty };
+          };
+          const cleanTrades = rawTrades
+            .filter((t) => t && typeof t === 'object')
+            .map((t) => {
+              const offered = Array.isArray(t.offeredCards)
+                ? t.offeredCards.map(sanitizeTradeEntry).filter(Boolean)
+                : [];
+              const requested = Array.isArray(t.requestedCards)
+                ? t.requestedCards.map(sanitizeTradeEntry).filter(Boolean)
+                : [];
+              if (offered.length === 0 && requested.length === 0) return null;
+              return {
+                ...t,
+                fromUsername:
+                  !t.fromUsername || isValidUserCode(t.fromUsername)
+                    ? 'Wikipédien'
+                    : String(t.fromUsername).slice(0, 40),
+                fromAvatar: isAllowedWikiMediaUrl(t.fromAvatar)
+                  ? t.fromAvatar
+                  : DEFAULT_AVATAR_URL,
+                toUsername:
+                  !t.toUsername || isValidUserCode(t.toUsername)
+                    ? 'Wikipédien'
+                    : String(t.toUsername).slice(0, 40),
+                toAvatar: isAllowedWikiMediaUrl(t.toAvatar)
+                  ? t.toAvatar
+                  : DEFAULT_AVATAR_URL,
+                offeredCards: offered,
+                requestedCards: requested,
+              };
+            })
+            .filter(Boolean);
+          const nextTradesJson = JSON.stringify(cleanTrades);
+          if (nextTradesJson !== tradesRow.data_json) {
+            setKvStmt.run(nextTradesJson, Date.now(), 'trades');
+          }
+        }
+      } catch {
+        // Ignorer
+      }
+    }
+
+    db.exec('COMMIT');
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // Ignorer
+    }
+    console.error('[WikiCards Security Reconcile Error]:', err);
+  }
+}
+
+/**
  * Retourne l'instance singleton SQLite configurée en mode WAL (initialisation paresseuse).
  * @returns {DatabaseSync} Instance SQLite prête à l'emploi
  */
 export function getDb() {
   if (dbInstance) return dbInstance;
   ensureDir();
+  ensureServerSecretLoaded();
 
   const db = new DatabaseSync(dbFile);
   db.exec(`
@@ -362,6 +596,7 @@ export function getDb() {
   `);
 
   migrateLegacyJsonFiles(db);
+  reconcileDatabaseSecurity(db);
   dbInstance = db;
 
   process.once('exit', () => {
@@ -590,7 +825,9 @@ export function loadJsonArrayFile(filePath) {
 }
 
 /**
- * Persiste un tableau de données (`market` ou `trades`) dans SQLite `kv_store`.
+ * Persiste un tableau de données (`market` ou `trades`) dans SQLite `kv_store`
+ * en plafonnant l'historique terminé pour préserver la RAM du serveur.
+ *
  * @param {string} filePath - Chemin identifiant le registre (`marketFile` ou `tradesFile`)
  * @param {Array<object>} arr - Données à persister
  */
@@ -598,6 +835,19 @@ export function saveJsonArrayFile(filePath, arr) {
   const safeArr = Array.isArray(arr) ? arr : [];
   const kvKey = resolveKvKeyFromPath(filePath);
   if (!kvKey) return;
+
+  const activeStatus = kvKey === 'market' ? 'active' : 'pending';
+  const activeItems = [];
+  const resolvedItems = [];
+  for (const item of safeArr) {
+    if (!item || typeof item !== 'object') continue;
+    if (item.status === activeStatus) {
+      activeItems.push(item);
+    } else if (resolvedItems.length < MAX_RESOLVED_KV_HISTORY) {
+      resolvedItems.push(item);
+    }
+  }
+  const boundedArr = [...activeItems, ...resolvedItems];
 
   const db = getDb();
   const now = Date.now();
@@ -607,7 +857,7 @@ export function saveJsonArrayFile(filePath, arr) {
     ON CONFLICT(key) DO UPDATE SET
       data_json = excluded.data_json,
       updated_at = excluded.updated_at
-  `).run(kvKey, JSON.stringify(safeArr), now);
+  `).run(kvKey, JSON.stringify(boundedArr), now);
 }
 
 /**
@@ -685,14 +935,16 @@ export function addCardsToUserCollection(collection = [], cardsToAdd = []) {
   const map = new Map(collection.map((item) => [String(item.id), { ...item }]));
   const now = Date.now();
   cardsToAdd.forEach((entry, idx) => {
-    const card = entry.card || entry;
-    const qty = Math.max(1, Number(entry.qty || 1));
+    const rawCard = entry?.card || entry;
+    if (!isValidCard(rawCard)) return;
+    const card = sanitizeCardObject(rawCard);
+    const qty = Math.max(1, Math.min(9999, Math.floor(Number(entry?.qty) || 1)));
     const idKey = String(card.id);
     if (map.has(idKey)) {
       const existing = map.get(idKey);
       map.set(idKey, {
         ...existing,
-        count: (existing.count || 1) + qty,
+        count: Math.min(9999, (existing.count || 1) + qty),
         firstObtainedAt:
           existing.firstObtainedAt || existing.obtainedAt || now + idx,
         obtainedAt: now + idx,
@@ -751,10 +1003,10 @@ export function removeCardsFromUserCollection(
 /**
  * Lit et parse de manière asynchrone le corps JSON d'une requête HTTP Node.js.
  * @param {import('node:http').IncomingMessage} req - Requête HTTP entrante
- * @param {number} [maxSizeBytes=5242880] - Taille maximale autorisée en octets (défaut: 5 Mo)
+ * @param {number} [maxSizeBytes=1048576] - Taille maximale autorisée en octets (défaut: 1 Mo)
  * @returns {Promise<any>} Données JSON parsées
  */
-export function readJsonBody(req, maxSizeBytes = 5 * 1024 * 1024) {
+export function readJsonBody(req, maxSizeBytes = 1024 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let bytesReceived = 0;
@@ -762,7 +1014,9 @@ export function readJsonBody(req, maxSizeBytes = 5 * 1024 * 1024) {
     req.on('data', (chunk) => {
       bytesReceived += chunk.length;
       if (bytesReceived > maxSizeBytes) {
-        reject(new Error('Taille de corps de requête dépassée (max 5 Mo)'));
+        const sizeErr = new Error('Taille de corps de requête dépassée (max 1 Mo)');
+        sizeErr.statusCode = 413;
+        reject(sizeErr);
         req.destroy();
         return;
       }
@@ -773,8 +1027,10 @@ export function readJsonBody(req, maxSizeBytes = 5 * 1024 * 1024) {
       try {
         const raw = Buffer.concat(chunks).toString('utf-8');
         resolve(raw ? JSON.parse(raw) : {});
-      } catch (err) {
-        reject(err);
+      } catch {
+        const parseErr = new Error('Corps JSON invalide');
+        parseErr.statusCode = 400;
+        reject(parseErr);
       }
     });
 

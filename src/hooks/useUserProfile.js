@@ -14,6 +14,7 @@ import {
   MAX_PROFILE_SHELVES,
   MAX_CARDS_PER_SHELF,
   normalizeProfileShelves,
+  getDefaultUsernameForCode,
 } from '../services/userStorage';
 
 const RARITY_ORDER = {
@@ -219,7 +220,7 @@ export default function useUserProfile({
 
   const handleSaveIdentity = (e) => {
     if (e) e.preventDefault();
-    const cleanName = draftUsername.trim() || `Wikipédien-${userCode.slice(-4)}`;
+    const cleanName = draftUsername.trim() || getDefaultUsernameForCode(userCode);
     onUpdateProfile({
       ...profile,
       username: cleanName.slice(0, 36),

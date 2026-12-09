@@ -1,7 +1,7 @@
 /**
- * @file Rôle : Contrôleur des routes utilisateurs (/api/users) : annuaire SQLite pré-indexé, anonymisation publique (`publicId`), rate-limiting Cloudflare, synchronisation et suppression.
+ * @file Rôle : Contrôleur des routes utilisateurs (/api/users) : annuaire SQLite pré-indexé, anonymisation publique (`publicId`), rate-limiting durci, synchronisation et suppression.
  * Dépendances : `../utils/jsonStorage.js`, `../utils/validators.js`, `./marketRoute.js`.
- * Effets de bord : Lecture, écriture transactionnelle SQLite et limitation de débit en mémoire.
+ * Effets de bord : Lecture, écriture transactionnelle SQLite et limitation de débit bornée en mémoire.
  */
 
 import {
@@ -21,6 +21,7 @@ import {
   sanitizeCode,
   isValidUserCode,
   sanitizeUserPayload,
+  stripSnapshotSecrets,
   toPublicUserId,
   isPublicUserId,
   maskCodeForViewer,
@@ -28,46 +29,99 @@ import {
 import { resolveExpiredMarketAuctions } from './marketRoute.js';
 
 const failedLookupAttempts = new Map();
+const userWriteAttempts = new Map();
+const accountCreationAttempts = new Map();
+
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const MAX_RATE_MAP_ENTRIES = 2000;
 const MAX_FAILED_LOOKUPS_PER_MIN = 20;
+const MAX_USER_WRITES_PER_MIN = 60;
+const MAX_ACCOUNT_CREATIONS_PER_MIN = 8;
 
 /**
- * Extrait l'adresse IP réelle du client en tenant compte de Cloudflare Tunnel (`CF-Connecting-IP`).
- * @param {import('node:http').IncomingMessage} req - Requête HTTP entrante
- * @returns {string} Adresse IP du client
+ * Vérifie si une adresse socket provient d'un reverse-proxy local ou réseau privé Docker/LAN
+ * (ex: Coolify Traefik, cloudflared local, localhost).
+ *
+ * @param {string} addr - Adresse distante de la socket TCP
+ * @returns {boolean} Vrai si la socket est un relais local de confiance
  */
-function getClientIp(req) {
-  const cfIp = req.headers?.['cf-connecting-ip'];
-  if (typeof cfIp === 'string' && cfIp.trim()) return cfIp.trim();
-  const xff = req.headers?.['x-forwarded-for'];
-  if (typeof xff === 'string' && xff.trim()) {
-    return xff.split(',')[0].trim();
+function isTrustedProxySocket(addr) {
+  if (
+    process.env.TRUST_PROXY === 'true' ||
+    process.env.TRUST_PROXY === '1'
+  ) {
+    return true;
   }
-  return req.socket?.remoteAddress || 'unknown';
+  const clean = String(addr || '').replace(/^::ffff:/i, '');
+  if (clean === '127.0.0.1' || clean === '::1') return true;
+  if (clean.startsWith('10.') || clean.startsWith('192.168.')) return true;
+  const m172 = clean.match(/^172\.(\d{1,2})\./);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  return false;
 }
 
-function isLookupRateLimited(ip) {
+/**
+ * Extrait l'adresse IP réelle du client en protégeant contre l'usurpation directe de `CF-Connecting-IP` / `X-Forwarded-For`.
+ * @param {import('node:http').IncomingMessage} req - Requête HTTP entrante
+ * @returns {string} Adresse IP résolue du client
+ */
+export function getClientIp(req) {
+  const socketAddr = req.socket?.remoteAddress || 'unknown';
+  if (isTrustedProxySocket(socketAddr)) {
+    const cfIp = req.headers?.['cf-connecting-ip'];
+    if (typeof cfIp === 'string' && cfIp.trim()) {
+      return cfIp.trim().slice(0, 64);
+    }
+    const xff = req.headers?.['x-forwarded-for'];
+    if (typeof xff === 'string' && xff.trim()) {
+      return xff.split(',')[0].trim().slice(0, 64);
+    }
+  }
+  return String(socketAddr).slice(0, 64);
+}
+
+/**
+ * Vérifie et incrémente un compteur de limitation de débit glissant par IP avec éviction FIFO unitaire
+ * (empêche un attaquant de purger la table de rate-limiting en spammant des IPs).
+ *
+ * @param {Map<string, { windowStart: number, count: number }>} store - Table de compteurs
+ * @param {string} key - Clé IP
+ * @param {number} maxAllowed - Seuil maximal autorisé par fenêtre d'une minute
+ * @param {boolean} [increment=true] - Incrémenter immédiatement le compteur
+ * @returns {boolean} Vrai si la requête dépasse la limite autorisée
+ */
+export function checkRateLimit(store, key, maxAllowed, increment = true) {
   const now = Date.now();
-  const entry = failedLookupAttempts.get(ip);
-  if (!entry) return false;
-  if (now - entry.windowStart >= RATE_LIMIT_WINDOW_MS) {
-    failedLookupAttempts.delete(ip);
+  let entry = store.get(key);
+
+  if (entry && now - entry.windowStart >= RATE_LIMIT_WINDOW_MS) {
+    store.delete(key);
+    entry = undefined;
+  }
+
+  if (!entry) {
+    if (!increment) return false;
+    if (store.size >= MAX_RATE_MAP_ENTRIES) {
+      const oldestKey = store.keys().next().value;
+      if (oldestKey !== undefined) {
+        store.delete(oldestKey);
+      }
+    }
+    store.set(key, { windowStart: now, count: 1 });
     return false;
   }
-  return entry.count >= MAX_FAILED_LOOKUPS_PER_MIN;
-}
 
-function recordFailedLookup(ip) {
-  const now = Date.now();
-  const entry = failedLookupAttempts.get(ip);
-  if (!entry || now - entry.windowStart >= RATE_LIMIT_WINDOW_MS) {
-    if (failedLookupAttempts.size > 2000) {
-      failedLookupAttempts.clear();
-    }
-    failedLookupAttempts.set(ip, { windowStart: now, count: 1 });
-    return;
+  if (entry.count >= maxAllowed) {
+    return true;
   }
-  entry.count += 1;
+
+  if (increment) {
+    entry.count += 1;
+  }
+  return false;
 }
 
 /**
@@ -191,22 +245,31 @@ function hasUserAccountChanged(existing, merged, clientTimestamp) {
 
 /**
  * Construit la représentation publique sécurisée d'un joueur lors de l'inspection par un pair (`PUB-XXXXXXXX`).
- * Ne contient jamais le code secret `WIKI-...` ni les paramètres privés.
+ * Ne contient jamais le code secret `WIKI-...` (ni à la racine, ni dans `snapshots`, ni dans `profile`).
  *
  * @param {object} user - Données complètes du joueur en base
  * @returns {object} Profil public anonymisé
  */
 function buildPublicPeerProfile(user) {
   const pubId = user.publicId || toPublicUserId(user.code);
+  const rawProfile = user.profile || {};
+  const safeUsername =
+    !rawProfile.username || isValidUserCode(rawProfile.username)
+      ? 'Wikipédien'
+      : rawProfile.username;
+
   return {
     code: pubId,
     publicId: pubId,
-    profile: user.profile || {},
+    profile: {
+      ...rawProfile,
+      username: safeUsername,
+    },
     collection: Array.isArray(user.collection) ? user.collection : [],
     wikithunes: typeof user.wikithunes === 'number' ? user.wikithunes : 0,
     stats: user.stats || {},
     createdAt: user.createdAt || 0,
-    snapshots: Array.isArray(user.snapshots) ? user.snapshots.slice(-30) : [],
+    snapshots: stripSnapshotSecrets(user.snapshots, 30),
     updatedAt: user.updatedAt || 0,
   };
 }
@@ -254,6 +317,8 @@ export async function handleUsersRoute(req, res, pathname, urlObj) {
     return true;
   }
 
+  const clientIp = getClientIp(req);
+
   // GET /api/users/:id (connexion par code secret OU inspection publique par PUB-XXXXXXXX)
   if (req.method === 'GET') {
     if (isPublicLookup) {
@@ -284,8 +349,7 @@ export async function handleUsersRoute(req, res, pathname, urlObj) {
       return true;
     }
 
-    const clientIp = getClientIp(req);
-    if (isLookupRateLimited(clientIp)) {
+    if (checkRateLimit(failedLookupAttempts, clientIp, MAX_FAILED_LOOKUPS_PER_MIN, false)) {
       res.statusCode = 429;
       res.end(
         JSON.stringify({
@@ -311,7 +375,7 @@ export async function handleUsersRoute(req, res, pathname, urlObj) {
       });
 
       if (!consolidated) {
-        recordFailedLookup(clientIp);
+        checkRateLimit(failedLookupAttempts, clientIp, MAX_FAILED_LOOKUPS_PER_MIN, true);
         res.statusCode = 404;
         res.end(JSON.stringify({ ok: false, error: 'Utilisateur introuvable' }));
         return true;
@@ -341,13 +405,53 @@ export async function handleUsersRoute(req, res, pathname, urlObj) {
       return true;
     }
 
+    // Si l'en-tête X-User-Code est présent, il doit obligatoirement correspondre au compte ciblé
+    if (viewerCode && viewerCode !== cleanCode) {
+      res.statusCode = 403;
+      res.end(
+        JSON.stringify({
+          ok: false,
+          error: 'Modification d’un compte tiers non autorisée.',
+        })
+      );
+      return true;
+    }
+
+    if (checkRateLimit(userWriteAttempts, clientIp, MAX_USER_WRITES_PER_MIN, true)) {
+      res.statusCode = 429;
+      res.end(
+        JSON.stringify({
+          ok: false,
+          error: 'Trop de requêtes de synchronisation. Réessayez dans une minute.',
+        })
+      );
+      return true;
+    }
+
     const rawBody = await readJsonBody(req);
+    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+      res.statusCode = 400;
+      res.end(JSON.stringify({ ok: false, error: 'Payload utilisateur invalide.' }));
+      return true;
+    }
 
     const result = withTransaction(() => {
       let existing = loadUserFile(cleanCode);
       const exists = Boolean(existing && existing.code);
 
-      if (exists) {
+      if (!exists) {
+        if (
+          checkRateLimit(
+            accountCreationAttempts,
+            clientIp,
+            MAX_ACCOUNT_CREATIONS_PER_MIN,
+            true
+          )
+        ) {
+          return { rateLimitedCreation: true };
+        }
+        existing = {};
+      } else {
         const { user: consolidated, changed } = ensureUnclaimedMarketWinsApplied(
           existing,
           cleanCode
@@ -358,18 +462,17 @@ export async function handleUsersRoute(req, res, pathname, urlObj) {
             preserveUpdatedAt: true,
           });
         }
-      } else {
-        existing = {};
       }
 
       const body = sanitizeUserPayload(rawBody, existing);
-      if (rawBody.forceOverwrite !== undefined)
-        body.forceOverwrite = rawBody.forceOverwrite;
-      if (rawBody.clientUpdatedAt !== undefined)
-        body.clientUpdatedAt = rawBody.clientUpdatedAt;
+      const clientUpdatedAt =
+        typeof rawBody.clientUpdatedAt === 'number' &&
+        Number.isFinite(rawBody.clientUpdatedAt)
+          ? Math.floor(rawBody.clientUpdatedAt)
+          : Number(body.updatedAt || 0);
 
-      // Protection anti-écrasement : si le serveur possède une mutation asynchrone plus récente
-      if (exists && existing.code && !body.forceOverwrite) {
+      // Protection anti-écrasement stricte (forceOverwrite n'est jamais accepté pour écraser un compte déjà existant)
+      if (exists && existing.code) {
         const existingDraws = Number(existing.stats?.totalCardsDrawn || 0);
         const existingBoosters = Number(existing.stats?.boostersOpened || 0);
         const incomingDraws = Number(
@@ -383,9 +486,7 @@ export async function handleUsersRoute(req, res, pathname, urlObj) {
             : existingBoosters
         );
         const existingUpdatedAt = Number(existing.updatedAt || 0);
-        const incomingUpdatedAt = Number(
-          body.clientUpdatedAt || body.updatedAt || 0
-        );
+        const incomingUpdatedAt = Number(clientUpdatedAt || 0);
         const serverAdminOverrideAt = Number(existing.adminOverrideAt || 0);
         const clientAdminOverrideAt = Number(rawBody.adminOverrideAt || 0);
 
@@ -416,17 +517,8 @@ export async function handleUsersRoute(req, res, pathname, urlObj) {
       }
 
       const now = Date.now();
-      const clientTimestamp = Number(
-        body.clientUpdatedAt || body.updatedAt || 0
-      );
-      const {
-        clientUpdatedAt: _omitClientTs,
-        forceOverwrite: _omitForce,
-        ...cleanBody
-      } = body;
-
       const existingClaimDate = String(existing.lastDailyClaimDate || '');
-      const incomingClaimDate = String(cleanBody.lastDailyClaimDate || '');
+      const incomingClaimDate = String(body.lastDailyClaimDate || '');
       const resolvedClaimDate =
         incomingClaimDate > existingClaimDate
           ? incomingClaimDate
@@ -435,20 +527,20 @@ export async function handleUsersRoute(req, res, pathname, urlObj) {
       const existingWins = Array.isArray(existing.claimedMarketWins)
         ? existing.claimedMarketWins
         : [];
-      const incomingWins = Array.isArray(cleanBody.claimedMarketWins)
-        ? cleanBody.claimedMarketWins
+      const incomingWins = Array.isArray(body.claimedMarketWins)
+        ? body.claimedMarketWins
         : [];
       const mergedWins = Array.from(
         new Set([...existingWins, ...incomingWins])
       ).slice(-200);
 
-      let mergedCollection = Array.isArray(cleanBody.collection)
-        ? cleanBody.collection
+      let mergedCollection = Array.isArray(body.collection)
+        ? body.collection
         : existing.collection || [];
 
       if (
         existingWins.length > incomingWins.length &&
-        Array.isArray(cleanBody.collection)
+        Array.isArray(body.collection)
       ) {
         const missingWinIds = existingWins.filter(
           (id) => !incomingWins.includes(id)
@@ -477,15 +569,22 @@ export async function handleUsersRoute(req, res, pathname, urlObj) {
 
       const merged = {
         ...existing,
-        ...cleanBody,
+        ...body,
         collection: mergedCollection,
         claimedMarketWins: mergedWins,
         code: cleanCode,
         publicId: toPublicUserId(cleanCode),
         lastDailyClaimDate: resolvedClaimDate,
-        createdAt: existing.createdAt || cleanBody.createdAt || now,
-        updatedAt: existing.updatedAt || clientTimestamp || now,
+        createdAt: existing.createdAt || body.createdAt || now,
+        updatedAt: existing.updatedAt || clientTimestampOrNow(clientUpdatedAt, now),
       };
+
+      // Préserve uniquement un adminOverrideAt déjà inscrit côté serveur (jamais forgé par le client)
+      if (Number(existing.adminOverrideAt) > 0) {
+        merged.adminOverrideAt = Number(existing.adminOverrideAt);
+      } else {
+        delete merged.adminOverrideAt;
+      }
 
       if (Array.isArray(merged.snapshots)) {
         merged.snapshots = merged.snapshots
@@ -493,7 +592,6 @@ export async function handleUsersRoute(req, res, pathname, urlObj) {
             (s) =>
               s &&
               typeof s.timestamp === 'number' &&
-              (!s.userCode || s.userCode === cleanCode) &&
               !(
                 s.uniqueCardsCount === 0 &&
                 s.totalCardsCount === 0 &&
@@ -504,10 +602,11 @@ export async function handleUsersRoute(req, res, pathname, urlObj) {
       }
 
       let persisted = merged;
-      if (hasUserAccountChanged(existing, merged, clientTimestamp)) {
+      if (hasUserAccountChanged(existing, merged, clientUpdatedAt)) {
+        const clampedClientTs = Math.min(clientUpdatedAt || 0, now + 60_000);
         merged.updatedAt = exists
-          ? Math.max(now, clientTimestamp)
-          : clientTimestamp || now;
+          ? Math.max(now, clampedClientTs)
+          : clampedClientTs || now;
         persisted = saveUserFile(cleanCode, merged, {
           preserveUpdatedAt: true,
         });
@@ -515,6 +614,17 @@ export async function handleUsersRoute(req, res, pathname, urlObj) {
 
       return { user: persisted, serverIsNewer: false };
     });
+
+    if (result.rateLimitedCreation) {
+      res.statusCode = 429;
+      res.end(
+        JSON.stringify({
+          ok: false,
+          error: 'Trop de créations de comptes récentes. Réessayez dans une minute.',
+        })
+      );
+      return true;
+    }
 
     res.statusCode = 200;
     res.end(
@@ -527,21 +637,40 @@ export async function handleUsersRoute(req, res, pathname, urlObj) {
     return true;
   }
 
-  // DELETE /api/users/:code (suppression de compte et nettoyage en cascade transactionnel)
+  // DELETE /api/users/:code (suppression de compte confirmée par en-tête X-User-Code et nettoyage en cascade)
   if (req.method === 'DELETE') {
-    if (isPublicLookup) {
+    if (isPublicLookup || !viewerCode || viewerCode !== cleanCode) {
       res.statusCode = 403;
       res.end(
         JSON.stringify({
           ok: false,
-          error: 'Action non autorisée avec un identifiant public.',
+          error: 'Action de suppression non autorisée.',
         })
       );
       return true;
     }
 
-    withTransaction(() => {
-      deleteUserFile(cleanCode);
+    if (
+      checkRateLimit(
+        failedLookupAttempts,
+        clientIp,
+        MAX_FAILED_LOOKUPS_PER_MIN,
+        false
+      )
+    ) {
+      res.statusCode = 429;
+      res.end(
+        JSON.stringify({
+          ok: false,
+          error: 'Trop de tentatives. Réessayez dans une minute.',
+        })
+      );
+      return true;
+    }
+
+    const deleted = withTransaction(() => {
+      const wasDeleted = deleteUserFile(cleanCode);
+      if (!wasDeleted) return false;
 
       const allListings = loadJsonArrayFile(marketFile);
       const nextListings = allListings.filter((l) => l.sellerCode !== cleanCode);
@@ -556,7 +685,20 @@ export async function handleUsersRoute(req, res, pathname, urlObj) {
       if (nextTrades.length !== allTrades.length) {
         saveJsonArrayFile(tradesFile, nextTrades);
       }
+      return true;
     });
+
+    if (!deleted) {
+      checkRateLimit(
+        failedLookupAttempts,
+        clientIp,
+        MAX_FAILED_LOOKUPS_PER_MIN,
+        true
+      );
+      res.statusCode = 404;
+      res.end(JSON.stringify({ ok: false, error: 'Compte introuvable.' }));
+      return true;
+    }
 
     res.statusCode = 200;
     res.end(
@@ -569,4 +711,11 @@ export async function handleUsersRoute(req, res, pathname, urlObj) {
   }
 
   return false;
+}
+
+function clientTimestampOrNow(clientTs, now) {
+  if (clientTs > 0 && clientTs <= now + 60_000) {
+    return clientTs;
+  }
+  return now;
 }

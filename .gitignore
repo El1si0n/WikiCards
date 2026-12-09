@@ -28,11 +28,13 @@ dist-ssr
 .env.local
 .env.*.local
 
-# Base de données SQLite locale (mode WAL) et fichiers temporaires
+# Base de données SQLite locale (mode WAL), secret serveur et fichiers temporaires
 data/*.db
 data/*.db-wal
 data/*.db-shm
 data/*.sqlite*
+data/*.tmp
+data/.server_secret
 data/users/*.json
 !data/users/.gitkeep
 

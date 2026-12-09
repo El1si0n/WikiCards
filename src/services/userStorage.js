@@ -246,14 +246,29 @@ export function normalizeProfileShelves(profile) {
 }
 
 /**
+ * Dérive un pseudonyme par défaut déterministe à 4 chiffres sans jamais exposer les caractères réels du code secret `WIKI-*`.
+ * @param {string} code - Code utilisateur associé
+ * @returns {string} Pseudonyme public sûr (ex: "Wikipédien-4821")
+ */
+export function getDefaultUsernameForCode(code) {
+  const str = String(code || 'WIKI-0000');
+  let hash = 2166136261;
+  for (let i = 0; i < str.length; i += 1) {
+    hash ^= str.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const tag = ((hash >>> 0) % 9000) + 1000;
+  return `Wikipédien-${tag}`;
+}
+
+/**
  * Construit un objet de profil par défaut pour un compte.
  * @param {string} code - Code utilisateur associé
  * @returns {UserProfile} Objet profil initial
  */
 export function getDefaultProfile(code) {
-  const suffix = String(code || 'WIKI-0000-0000').slice(-4);
   return {
-    username: `Wikipédien-${suffix}`,
+    username: getDefaultUsernameForCode(code),
     avatar: 'https://fr.wikipedia.org/static/images/icons/wikipedia.png',
     bio: 'Contributeur et collectionneur d’articles sur Wikipédia FR.',
     showcaseIds: [], // Rétrocompatibilité avec les anciennes vitrines
@@ -504,7 +519,10 @@ export async function syncUserAccountToServer(code, data, options = {}) {
   try {
     const res = await fetch(`/api/users/${encodeURIComponent(cleanCode)}`, {
       method: 'POST',
-      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      headers: getAuthHeaders({
+        'Content-Type': 'application/json',
+        'X-User-Code': cleanCode,
+      }),
       cache: 'no-store',
       keepalive: useKeepalive,
       body: bodyStr,
@@ -780,7 +798,10 @@ export async function deleteUserAccount(code) {
   try {
     await fetch(`/api/users/${encodeURIComponent(cleanCode)}`, {
       method: 'DELETE',
-      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      headers: getAuthHeaders({
+        'Content-Type': 'application/json',
+        'X-User-Code': cleanCode,
+      }),
       cache: 'no-store',
     });
   } catch (err) {

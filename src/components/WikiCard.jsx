@@ -19,6 +19,59 @@ import RarityWavePattern from './card/RarityWavePattern';
 const cardResizeListeners = new Map();
 let sharedCardResizeObserver = null;
 
+/**
+ * Vérifie qu'une URL d'illustration provient exclusivement en HTTPS de Wikimedia ou Wikipédia.
+ * @param {unknown} rawUrl - URL brute de l'image
+ * @returns {string|null} URL validée ou null
+ */
+function getSafeWikiImageUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'wikimedia.org' ||
+      host.endsWith('.wikimedia.org') ||
+      host === 'wikipedia.org' ||
+      host.endsWith('.wikipedia.org')
+    ) {
+      return parsed.href;
+    }
+  } catch {
+    // URL invalide ignorée
+  }
+  return null;
+}
+
+/**
+ * Vérifie qu'une URL d'article pointe exclusivement en HTTPS vers `wikipedia.org/wiki/...`.
+ * Protège contre les injections `javascript:` et les liens de phishing externes.
+ * @param {unknown} rawUrl - URL brute de la carte
+ * @param {string} title - Titre de l'article pour le lien de secours officiel
+ * @returns {string} URL Wikipédia officielle sécurisée
+ */
+function getSafeWikiArticleUrl(rawUrl, title) {
+  if (typeof rawUrl === 'string' && rawUrl.trim()) {
+    try {
+      const parsed = new URL(rawUrl.trim());
+      const host = parsed.hostname.toLowerCase();
+      if (
+        parsed.protocol === 'https:' &&
+        (host === 'wikipedia.org' || host.endsWith('.wikipedia.org')) &&
+        parsed.pathname.startsWith('/wiki/')
+      ) {
+        return parsed.href;
+      }
+    } catch {
+      // Repli vers l'URL construite à partir du titre
+    }
+  }
+  return `https://fr.wikipedia.org/wiki/${encodeURIComponent(
+    String(title || '').replace(/ /g, '_')
+  )}`;
+}
+
 function observeCardElement(element, callback) {
   if (!element || typeof ResizeObserver === 'undefined') return () => {};
   if (!sharedCardResizeObserver) {
@@ -116,9 +169,12 @@ function WikiCard({
       }
     : baseTier;
 
-  // Détecte si la carte est Shiny (soit flag isShiny, soit l'image est un .gif)
+  const safeCardImage = getSafeWikiImageUrl(card.image);
+  const safeCardUrl = getSafeWikiArticleUrl(card.url, card.title);
+
+  // Détecte si la carte est Shiny (soit flag isShiny, soit l'image est un .gif officiel)
   const isShiny = Boolean(
-    card.isShiny || card.isGif || /\.gif(\?|$|\/)/i.test(card.image || '')
+    card.isShiny || card.isGif || /\.gif(\?|$|\/)/i.test(safeCardImage || '')
   );
   const recycleValue = getCardRecycleValue({ ...card, isShiny });
   const isProtectedInRecycleMode =
@@ -408,7 +464,7 @@ function WikiCard({
               className="relative w-full h-[43.5%] shrink-0 overflow-hidden"
               style={{
                 background:
-                  card.imageContain || !card.image || imgError
+                  card.imageContain || !safeCardImage || imgError
                     ? tier.code === 'L'
                       ? 'radial-gradient(circle at 50% 45%, #8f6b10 0%, #4d3803 100%)'
                       : 'rgba(15, 23, 42, 0.14)'
@@ -416,7 +472,7 @@ function WikiCard({
               }}
             >
               {/* Ondes subtiles derrière le logo Wikipédia quand pas d'image ou image détourée */}
-              {(card.imageContain || !card.image || imgError) && (
+              {(card.imageContain || !safeCardImage || imgError) && (
                 <RarityWavePattern
                   code={tier.code}
                   waveColor1={
@@ -428,9 +484,9 @@ function WikiCard({
                 />
               )}
 
-              {card.image && !imgError ? (
+              {safeCardImage && !imgError ? (
                 <img
-                  src={card.image}
+                  src={safeCardImage}
                   alt={card.title}
                   onError={() => setImgError(true)}
                   loading={eagerImage ? 'eager' : 'lazy'}
@@ -581,12 +637,7 @@ function WikiCard({
                 </div>
 
                 <a
-                  href={
-                    card.url ||
-                    `https://fr.wikipedia.org/wiki/${encodeURIComponent(
-                      card.title
-                    )}`
-                  }
+                  href={safeCardUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={(e) => e.stopPropagation()}

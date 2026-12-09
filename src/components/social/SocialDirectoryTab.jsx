@@ -24,6 +24,29 @@ import { countRarityCopies, countGifCopies } from '../../utils/statsHistory';
  * @param {function(string): Promise<void>} props.handleInspectPeer - Callback d'ouverture de profil
  * @returns {JSX.Element} Vue d'annuaire communautaire
  */
+const DEFAULT_WIKI_AVATAR =
+  'https://fr.wikipedia.org/static/images/icons/wikipedia.png';
+
+function getSafeDirectoryAvatarUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return DEFAULT_WIKI_AVATAR;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.toLowerCase();
+    if (
+      parsed.protocol === 'https:' &&
+      (host === 'wikimedia.org' ||
+        host.endsWith('.wikimedia.org') ||
+        host === 'wikipedia.org' ||
+        host.endsWith('.wikipedia.org'))
+    ) {
+      return parsed.href;
+    }
+  } catch {
+    // URL externe non autorisée
+  }
+  return DEFAULT_WIKI_AVATAR;
+}
+
 export default function SocialDirectoryTab({
   filteredUsers,
   isLoadingUsers = false,
@@ -56,7 +79,9 @@ export default function SocialDirectoryTab({
           {filteredUsers.map((u) => {
             const isMe = u.code === userCode;
             const displayUsername = isMe ? userProfile?.username || u.username : u.username;
-            const displayAvatar = isMe ? userProfile?.avatar || u.avatar : u.avatar;
+            const displayAvatar = getSafeDirectoryAvatarUrl(
+              isMe ? userProfile?.avatar || u.avatar : u.avatar
+            );
             const displayBio = isMe ? userProfile?.bio || u.bio : u.bio;
             const displayUniqueCount = isMe ? collection.length : u.uniqueCardsCount || 0;
             const displayTotalCount = isMe
@@ -110,10 +135,7 @@ export default function SocialDirectoryTab({
                       }`}
                     >
                       <img
-                        src={
-                          displayAvatar ||
-                          'https://fr.wikipedia.org/static/images/icons/wikipedia.png'
-                        }
+                        src={displayAvatar}
                         alt={displayUsername}
                         className="w-full h-full object-cover"
                       />

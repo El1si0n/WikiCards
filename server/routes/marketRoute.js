@@ -1,7 +1,7 @@
 /**
- * @file Rôle : Contrôleur du marché aux enchères et ventes directes (/api/market) avec transactions ACID SQLite et anonymisation publique.
- * Dépendances : `../utils/jsonStorage.js`, `../utils/validators.js`.
- * Effets de bord : Transactions SQLite atomiques sur `kv_store('market')` et comptes `users`.
+ * @file Rôle : Contrôleur du marché aux enchères et ventes directes (/api/market) avec transactions ACID SQLite, validation stricte et anonymisation publique.
+ * Dépendances : `../utils/jsonStorage.js`, `../utils/validators.js`, `./usersRoute.js`.
+ * Effets de bord : Transactions SQLite atomiques sur `kv_store('market')`, comptes `users` et limitation de débit.
  */
 
 import {
@@ -17,9 +17,30 @@ import {
 } from '../utils/jsonStorage.js';
 import {
   sanitizeCode,
+  isValidUserCode,
   isPublicUserId,
   maskCodeForViewer,
+  isValidCard,
+  sanitizeCardObject,
+  isAllowedWikiMediaUrl,
 } from '../utils/validators.js';
+import { getClientIp, checkRateLimit } from './usersRoute.js';
+
+const DEFAULT_AVATAR_URL =
+  'https://fr.wikipedia.org/static/images/icons/wikipedia.png';
+const marketWriteAttempts = new Map();
+const MAX_MARKET_WRITES_PER_MIN = 40;
+const MAX_MARKET_PRICE = 10_000_000;
+
+function resolveSafeMarketUsername(userObj) {
+  const raw = String(userObj?.profile?.username || '').trim().slice(0, 40);
+  return !raw || isValidUserCode(raw) ? 'Wikipédien' : raw;
+}
+
+function resolveSafeMarketAvatar(userObj) {
+  const raw = String(userObj?.profile?.avatar || '').trim();
+  return isAllowedWikiMediaUrl(raw) ? raw : DEFAULT_AVATAR_URL;
+}
 
 /** Durée initiale d'une enchère à compter de la 1re offre (24 heures) */
 export const AUCTION_DURATION_MS = 24 * 60 * 60 * 1000;
@@ -138,28 +159,62 @@ export async function handleMarketRoute(req, res, pathname) {
     return true;
   }
 
+  const clientIp = getClientIp(req);
+
   // 2. Créer une nouvelle annonce : POST /api/market
   if (req.method === 'POST' && pathname === '/api/market') {
-    const body = await readJsonBody(req);
-    const sellerCode = sanitizeCode(body.sellerCode);
-    const viewerCode = headerViewerCode || sellerCode;
+    if (
+      checkRateLimit(
+        marketWriteAttempts,
+        clientIp,
+        MAX_MARKET_WRITES_PER_MIN,
+        true
+      )
+    ) {
+      res.statusCode = 429;
+      res.end(
+        JSON.stringify({
+          ok: false,
+          error: 'Trop d’actions sur le marché. Réessayez dans une minute.',
+        })
+      );
+      return true;
+    }
 
-    if (!sellerCode || isPublicUserId(sellerCode)) {
+    const body = await readJsonBody(req);
+    const sellerCode = sanitizeCode(body?.sellerCode);
+    const viewerCode = sellerCode;
+
+    if (
+      !sellerCode ||
+      isPublicUserId(sellerCode) ||
+      !isValidUserCode(sellerCode) ||
+      (headerViewerCode && headerViewerCode !== sellerCode)
+    ) {
       res.statusCode = 403;
       res.end(JSON.stringify({ ok: false, error: 'Code vendeur invalide.' }));
       return true;
     }
 
-    const cardId = String(body.cardId || '');
+    const cardId = String(body?.cardId || '');
+    const rawBuyout = Number(body?.buyoutPrice || 100);
     const buyoutPrice = Math.max(
       10,
-      Math.round(Number(body.buyoutPrice || 100))
+      Math.min(
+        MAX_MARKET_PRICE,
+        Math.round(Number.isFinite(rawBuyout) ? rawBuyout : 100)
+      )
+    );
+    const rawStart = Number(
+      body?.startingBid || Math.floor(buyoutPrice * 0.6)
     );
     const startingBid = Math.max(
       5,
       Math.min(
         buyoutPrice,
-        Math.round(Number(body.startingBid || Math.floor(buyoutPrice * 0.6)))
+        Math.round(
+          Number.isFinite(rawStart) ? rawStart : Math.floor(buyoutPrice * 0.6)
+        )
       )
     );
 
@@ -172,10 +227,10 @@ export async function handleMarketRoute(req, res, pathname) {
       const cardObj = (seller.collection || []).find(
         (c) => String(c.id) === cardId
       );
-      if (!cardObj) {
+      if (!cardObj || !isValidCard(cardObj)) {
         return {
           status: 400,
-          error: 'Carte introuvable dans votre classeur.',
+          error: 'Carte introuvable ou invalide dans votre classeur.',
         };
       }
 
@@ -191,15 +246,14 @@ export async function handleMarketRoute(req, res, pathname) {
         collection: rem.collection,
       });
 
+      const cleanCard = sanitizeCardObject(cardObj);
       const listings = loadJsonArrayFile(marketFile);
       const newListing = {
         id: `MKT-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
         sellerCode,
-        sellerUsername: seller.profile?.username || sellerCode,
-        sellerAvatar:
-          seller.profile?.avatar ||
-          'https://fr.wikipedia.org/static/images/icons/wikipedia.png',
-        card: { ...cardObj, count: 1 },
+        sellerUsername: resolveSafeMarketUsername(seller),
+        sellerAvatar: resolveSafeMarketAvatar(seller),
+        card: { ...cleanCard, count: 1 },
         startingBid,
         currentBid: startingBid,
         highestBidderCode: null,
@@ -240,13 +294,36 @@ export async function handleMarketRoute(req, res, pathname) {
     /^\/api\/market\/([^/]+)\/(buy|bid|cancel|accept_bid)$/
   );
   if (req.method === 'POST' && marketActionMatch) {
+    if (
+      checkRateLimit(
+        marketWriteAttempts,
+        clientIp,
+        MAX_MARKET_WRITES_PER_MIN,
+        true
+      )
+    ) {
+      res.statusCode = 429;
+      res.end(
+        JSON.stringify({
+          ok: false,
+          error: 'Trop d’actions sur le marché. Réessayez dans une minute.',
+        })
+      );
+      return true;
+    }
+
     const listingId = decodeURIComponent(marketActionMatch[1]);
     const action = marketActionMatch[2];
     const body = await readJsonBody(req);
-    const actorCode = sanitizeCode(body.userCode);
-    const viewerCode = headerViewerCode || actorCode;
+    const actorCode = sanitizeCode(body?.userCode);
+    const viewerCode = actorCode;
 
-    if (!actorCode || isPublicUserId(actorCode)) {
+    if (
+      !actorCode ||
+      isPublicUserId(actorCode) ||
+      !isValidUserCode(actorCode) ||
+      (headerViewerCode && headerViewerCode !== actorCode)
+    ) {
       res.statusCode = 403;
       res.end(JSON.stringify({ ok: false, error: 'Code joueur invalide.' }));
       return true;
@@ -363,7 +440,10 @@ export async function handleMarketRoute(req, res, pathname) {
           };
         }
 
-        const bidAmount = Math.round(Number(body.bidAmount || 0));
+        const rawBid = Number(body?.bidAmount || 0);
+        const bidAmount = Number.isFinite(rawBid)
+          ? Math.min(MAX_MARKET_PRICE, Math.round(rawBid))
+          : 0;
         const minRequired = listing.highestBidderCode
           ? listing.currentBid + 10
           : listing.startingBid;
@@ -412,7 +492,7 @@ export async function handleMarketRoute(req, res, pathname) {
 
         listing.currentBid = bidAmount;
         listing.highestBidderCode = actorCode;
-        listing.highestBidderUsername = bidder.profile?.username || actorCode;
+        listing.highestBidderUsername = resolveSafeMarketUsername(bidder);
         listing.lastBidAt = now;
 
         if (isFirstBid) {
@@ -459,7 +539,7 @@ export async function handleMarketRoute(req, res, pathname) {
 
           listing.status = 'sold';
           listing.buyerCode = actorCode;
-          listing.buyerUsername = bidder.profile?.username || actorCode;
+          listing.buyerUsername = resolveSafeMarketUsername(bidder);
           listing.finalPrice = bidAmount;
           listing.resolvedAt = Date.now();
           saveJsonArrayFile(marketFile, listings);
@@ -540,7 +620,7 @@ export async function handleMarketRoute(req, res, pathname) {
 
         listing.status = 'sold';
         listing.buyerCode = actorCode;
-        listing.buyerUsername = buyer.profile?.username || actorCode;
+        listing.buyerUsername = resolveSafeMarketUsername(buyer);
         listing.finalPrice = listing.buyoutPrice;
         listing.resolvedAt = Date.now();
         saveJsonArrayFile(marketFile, listings);
