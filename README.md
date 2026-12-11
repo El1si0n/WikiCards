@@ -46,24 +46,24 @@
     <td width="50%" align="center">
       <img src="./docs/screenshots/booster.jpg" alt="Ouverture de booster 3D" width="100%" />
       <br />
-      <sub><b>📦 Ouverture de Booster</b> - Sachet 3D interactif, effet <i>Walkout Glow</i> et barème des raretés en direct.</sub>
+      <sub><b>Ouverture de Booster</b> - Sachet 3D interactif, effet <i>Walkout Glow</i> et barème des raretés en direct.</sub>
     </td>
     <td width="50%" align="center">
       <img src="./docs/screenshots/classeur.jpg" alt="Classeur de cartes Wikipédia" width="100%" />
       <br />
-      <sub><b>📚 Classeur Encyclopédique</b> - Filtrage par rareté, thème, favoris, cartes GIF et recyclage sécurisé.</sub>
+      <sub><b>Classeur Encyclopédique</b> - Filtrage par rareté, thème, favoris, cartes GIF et recyclage sécurisé.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
       <img src="./docs/screenshots/profil.png" alt="Profil joueur et étagères de collections" width="100%" />
       <br />
-      <sub><b>👤 Profil &amp; Étagères</b> - Score d'accomplissement, 12 statistiques détaillées et jusqu'à 4 étagères personnalisées.</sub>
+      <sub><b>Profil &amp; Étagères</b> - Score d'accomplissement, 12 statistiques détaillées et jusqu'à 4 étagères personnalisées.</sub>
     </td>
     <td width="50%" align="center">
       <img src="./docs/screenshots/stats-history.png" alt="Historique boursier des statistiques" width="100%" />
       <br />
-      <sub><b>📈 Suivi Historique</b> - Courbes d'évolution interactives style boursier sur <code>1J</code>, <code>1S</code>, <code>1M</code> et <code>TOUT</code>.</sub>
+      <sub><b>Suivi Historique</b> - Courbes d'évolution interactives style boursier sur <code>1J</code>, <code>1S</code>, <code>1M</code> et <code>TOUT</code>.</sub>
     </td>
   </tr>
 </table>
