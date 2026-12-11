@@ -28,14 +28,14 @@
 
 <br />
 
-<img src="./docs/screenshots/booster.jpg" alt="WikiCards — Ouverture de Booster et Barème des Raretés" width="100%" />
+<img src="./docs/screenshots/booster.jpg" alt="WikiCards - Ouverture de Booster et Barème des Raretés" width="100%" />
 
 </div>
 
 ---
 
 > [!NOTE]
-> **100 % en direct de Wikipédia FR** — Aucune base de cartes figée : chaque ouverture interroge l'API REST officielle de Wikipédia pour tirer de vrais articles et calcule leur rareté à partir des statistiques d'audience **Wikimedia Pageviews** sur 30 jours glissants.
+> **100 % en direct de Wikipédia FR** - Aucune base de cartes figée : chaque ouverture interroge l'API REST officielle de Wikipédia pour tirer de vrais articles et calcule leur rareté à partir des statistiques d'audience **Wikimedia Pageviews** sur 30 jours glissants.
 
 ---
 
@@ -46,24 +46,24 @@
     <td width="50%" align="center">
       <img src="./docs/screenshots/booster.jpg" alt="Ouverture de booster 3D" width="100%" />
       <br />
-      <sub><b>📦 Ouverture de Booster</b> — Sachet 3D interactif, effet <i>Walkout Glow</i> et barème des raretés en direct.</sub>
+      <sub><b>📦 Ouverture de Booster</b> - Sachet 3D interactif, effet <i>Walkout Glow</i> et barème des raretés en direct.</sub>
     </td>
     <td width="50%" align="center">
       <img src="./docs/screenshots/classeur.jpg" alt="Classeur de cartes Wikipédia" width="100%" />
       <br />
-      <sub><b>📚 Classeur Encyclopédique</b> — Filtrage par rareté, thème, favoris, cartes GIF et recyclage sécurisé.</sub>
+      <sub><b>📚 Classeur Encyclopédique</b> - Filtrage par rareté, thème, favoris, cartes GIF et recyclage sécurisé.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
       <img src="./docs/screenshots/profil.png" alt="Profil joueur et étagères de collections" width="100%" />
       <br />
-      <sub><b>👤 Profil &amp; Étagères</b> — Score d'accomplissement, 12 statistiques détaillées et jusqu'à 4 étagères personnalisées.</sub>
+      <sub><b>👤 Profil &amp; Étagères</b> - Score d'accomplissement, 12 statistiques détaillées et jusqu'à 4 étagères personnalisées.</sub>
     </td>
     <td width="50%" align="center">
       <img src="./docs/screenshots/stats-history.png" alt="Historique boursier des statistiques" width="100%" />
       <br />
-      <sub><b>📈 Suivi Historique</b> — Courbes d'évolution interactives style boursier sur <code>1J</code>, <code>1S</code>, <code>1M</code> et <code>TOUT</code>.</sub>
+      <sub><b>📈 Suivi Historique</b> - Courbes d'évolution interactives style boursier sur <code>1J</code>, <code>1S</code>, <code>1M</code> et <code>TOUT</code>.</sub>
     </td>
   </tr>
 </table>
@@ -81,7 +81,7 @@
 | 🏛️ **Marché aux Enchères 24h** | Ventes directes (achat immédiat) ou enchères sur 24h avec **anti-sniping (+5 min)** si une offre tombe dans les 5 dernières minutes. |
 | 🤝 **Social & Échanges P2P** | Annuaire des joueurs, consultation des profils et vitrines, et échanges asynchrones sécurisés (jusqu'à 4 cartes par camp) exécutés en transaction atomique. |
 | 👤 **Étagères & Courbes Boursières** | Jusqu'à **4 étagères de 6 cartes** personnalisables, avatar issu de votre collection, score d'accomplissement global et graphiques temporels pour chaque statistique. |
-| 🔊 **Audio Procédural Natif** | Synthétiseur temps réel **Web Audio API** (froissement, déchirure, glissement, roulette, fanfare) — **0 fichier MP3**, latence nulle. |
+| 🔊 **Audio Procédural Natif** | Synthétiseur temps réel **Web Audio API** (froissement, déchirure, glissement, roulette, fanfare) - **0 fichier MP3**, latence nulle. |
 | 🌓 **Thème Vector 2022 Clair & Sombre** | Respect strict de la typographie et de l'ergonomie Wikipédia, avec mode sombre synchronisé sur votre compte. |
 
 ---
