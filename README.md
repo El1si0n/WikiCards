@@ -10,6 +10,7 @@ Jeu web de cartes à collectionner basé sur les articles réels de Wikipédia e
 [![Node.js 24](https://img.shields.io/badge/Node.js-24-339933?style=flat-square&logo=nodedotjs&logoColor=white)](#architecture)
 [![SQLite WAL](https://img.shields.io/badge/SQLite-node:sqlite-003B57?style=flat-square&logo=sqlite&logoColor=white)](#architecture)
 [![Docker](https://img.shields.io/badge/Docker-Alpine-2496ED?style=flat-square&logo=docker&logoColor=white)](#déploiement)
+[![Licence MIT](https://img.shields.io/badge/Licence-MIT-4a6e4f?style=flat-square)](./LICENSE)
 
 [Captures](#captures) | [Fonctionnalités](#fonctionnalités) | [Architecture](#architecture) | [Installation](#installation) | [Déploiement](#déploiement)
 
@@ -159,7 +160,10 @@ Variables d'environnement optionnelles :
 | `PUBLIC_ID_SECRET` | généré dans `.server_secret` | Clé de dérivation des identifiants `PUB-XXXXXXXX` |
 | `TRUST_PROXY` | `false` | Active la lecture des en-têtes proxy (`CF-Connecting-IP`, `X-Forwarded-For`) |
 
-## Crédits
+## Contribuer & Licence
 
-- Les textes et illustrations proviennent de [Wikipédia en français](https://fr.wikipedia.org) sous licences [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) et [GFDL](https://www.gnu.org/licenses/fdl-1.3.html).
+Les retours, signalements de bugs et Pull Requests sont les bienvenus (voir [CONTRIBUTING.md](./CONTRIBUTING.md)).
+
+- Code source distribué sous licence [MIT](./LICENSE) - [El1si0n](https://github.com/El1si0n).
+- Textes et illustrations issus de [Wikipédia en français](https://fr.wikipedia.org) sous licences [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) et [GFDL](https://www.gnu.org/licenses/fdl-1.3.html).
 - *Wikipédia* est une marque déposée de la [Wikimedia Foundation](https://wikimediafoundation.org/). Ce projet est indépendant et non affilié à la Wikimedia Foundation.
