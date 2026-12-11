@@ -39,7 +39,7 @@
 
 ---
 
-## 📸 Aperçu Visuel
+## Aperçu Visuel
 
 <table>
   <tr>
@@ -70,23 +70,23 @@
 
 ---
 
-## ✨ Concept & Gameplay
+## Concept & Gameplay
 
 | Pilier | Ce qui rend WikiCards unique |
 | :--- | :--- |
-| 🌐 **Données réelles Wikipédia** | Articles tirés en direct (`fr.wikipedia.org`), résumés officiels, illustrations HD et lien direct vers l'article encyclopédique. |
-| 📦 **Boosters 3D & Walkout Glow** | Sachet métallisé à déchirer, lueur colorée annonçant la meilleure rareté avant ouverture, révélation croissante et préchargement fluide en file d'attente. |
-| 📚 **Classeur & 6 Grands Thèmes** | Classification automatique (*Sciences & Tech*, *Nature & Vivant*, *Géographie & Lieux*, *Histoire & Politique*, *Arts & Culture*, *Société & Sport*), favoris protégés et recyclage de doublons. |
-| 🎰 **WikiSino (3 Mini-Jeux)** | **Upgrader** de rareté, **Plus ou Moins** à multiplicateurs croissants, et **Quitte ou Double** multi-roues (1 à 8 cartes simultanées) avec mécanisme anti-farm. |
-| 🏛️ **Marché aux Enchères 24h** | Ventes directes (achat immédiat) ou enchères sur 24h avec **anti-sniping (+5 min)** si une offre tombe dans les 5 dernières minutes. |
-| 🤝 **Social & Échanges P2P** | Annuaire des joueurs, consultation des profils et vitrines, et échanges asynchrones sécurisés (jusqu'à 4 cartes par camp) exécutés en transaction atomique. |
-| 👤 **Étagères & Courbes Boursières** | Jusqu'à **4 étagères de 6 cartes** personnalisables, avatar issu de votre collection, score d'accomplissement global et graphiques temporels pour chaque statistique. |
-| 🔊 **Audio Procédural Natif** | Synthétiseur temps réel **Web Audio API** (froissement, déchirure, glissement, roulette, fanfare) - **0 fichier MP3**, latence nulle. |
-| 🌓 **Thème Vector 2022 Clair & Sombre** | Respect strict de la typographie et de l'ergonomie Wikipédia, avec mode sombre synchronisé sur votre compte. |
+| **Données réelles Wikipédia** | Articles tirés en direct (`fr.wikipedia.org`), résumés officiels, illustrations HD et lien direct vers l'article encyclopédique. |
+| **Boosters 3D & Walkout Glow** | Sachet métallisé à déchirer, lueur colorée annonçant la meilleure rareté avant ouverture, révélation croissante et préchargement fluide en file d'attente. |
+| **Classeur & 6 Grands Thèmes** | Classification automatique (*Sciences & Tech*, *Nature & Vivant*, *Géographie & Lieux*, *Histoire & Politique*, *Arts & Culture*, *Société & Sport*), favoris protégés et recyclage de doublons. |
+| **WikiSino (3 Mini-Jeux)** | **Upgrader** de rareté, **Plus ou Moins** à multiplicateurs croissants, et **Quitte ou Double** multi-roues (1 à 8 cartes simultanées) avec mécanisme anti-farm. |
+| **Marché aux Enchères 24h** | Ventes directes (achat immédiat) ou enchères sur 24h avec **anti-sniping (+5 min)** si une offre tombe dans les 5 dernières minutes. |
+| **Social & Échanges P2P** | Annuaire des joueurs, consultation des profils et vitrines, et échanges asynchrones sécurisés (jusqu'à 4 cartes par camp) exécutés en transaction atomique. |
+| **Étagères & Courbes Boursières** | Jusqu'à **4 étagères de 6 cartes** personnalisables, avatar issu de votre collection, score d'accomplissement global et graphiques temporels pour chaque statistique. |
+| **Audio Procédural Natif** | Synthétiseur temps réel **Web Audio API** (froissement, déchirure, glissement, roulette, fanfare) - **0 fichier MP3**, latence nulle. |
+| **Thème Vector 2022 Clair & Sombre** | Respect strict de la typographie et de l'ergonomie Wikipédia, avec mode sombre synchronisé sur votre compte. |
 
 ---
 
-## 🎴 Raretés & Boosters
+## Raretés & Boosters
 
 ### Échelle des raretés (vues sur 30 jours glissants)
 
@@ -121,11 +121,11 @@
 
 ---
 
-## 🎰 Le WikiSino
+## Le WikiSino
 
 Le **WikiSino** réunit trois mini-jeux aux règles équilibrées et protégées contre les abus :
 
-1. **🔄 L'Upgrader (`C → PC → R → SR → UR → L`)**
+1. **L'Upgrader (`C → PC → R → SR → UR → L`)**
    Sacrifiez une ou plusieurs cartes d'une même rareté (et complétez éventuellement en Wikithunes) pour viser le palier supérieur sur une jauge circulaire de probabilité :
    | Palier | Chance / carte | Coût / +1 % | Plafond max |
    | :--- | :---: | :---: | :---: |
@@ -135,15 +135,15 @@ Le **WikiSino** réunit trois mini-jeux aux règles équilibrées et protégées
    | `SR → UR` | `+12 %` | `38 ₩` | `80 %` |
    | `UR → L` | `+9 %` | `85 ₩` | `75 %` |
 
-2. **📊 Le Plus ou Moins**
+2. **Le Plus ou Moins**
    Pariez en Wikithunes et devinez si l'article Wikipédia suivant cumule plus ou moins de visiteurs mensuels. Encaissez à tout moment ou prolongez votre série :
    `×1,5` (1) → `×2,1` (2) → `×2,9` (3) → `×4,0` (4) → `×5,5` (5) → `×7,5` (6) → `×10,2` (7) → `×14,0+` (8+).
 
-3. **🎡 Le Quitte ou Double (1 à 8 cartes)**
+3. **Le Quitte ou Double (1 à 8 cartes)**
    Engagez jusqu'à **8 cartes** simultanément, chacune dotée de sa propre roue animée à arrêt échelonné. Chances de base selon la rareté (`C: 58 %`, `PC: 55 %`, `R: 52 %`, `SR: 49 %`, `UR: 46 %`) avec un **système de fatigue anti-farm** progressif (plancher `12 %`) qui récupère automatiquement **1 palier toutes les 5 minutes**.
 
 <details>
-<summary><b>🧮 Formule détaillée du Score d'Accomplissement (anti-exploit)</b></summary>
+<summary><b>Formule détaillée du Score d'Accomplissement (anti-exploit)</b></summary>
 
 <br />
 
@@ -167,13 +167,13 @@ Score = Raretés (C×5 + PC×20 + R×80 + SR×300 + UR×1100 + L×4000)
 
 ---
 
-## 📐 Architecture & Schémas
+## Architecture & Schémas
 
 ### 1. Architecture Technique Globale
 
 ```mermaid
 flowchart TB
-    subgraph Client["🖥️ Client SPA — React 19 + Vite 8 + Tailwind v4"]
+    subgraph Client["Client SPA — React 19 + Vite 8 + Tailwind v4"]
         UI["Interface Vector 2022<br/>Boosters • Classeur • WikiSino • Marché • Social • Profil"]
         Hooks["Custom Hooks métier<br/>État compte, file boosters, synchro anti-écrasement"]
         Audio["Web Audio API<br/>Synthèse procédurale temps réel"]
@@ -183,7 +183,7 @@ flowchart TB
         Hooks --> Local
     end
 
-    subgraph Server["⚙️ Serveur Node.js 24 autonome (Zéro framework lourd)"]
+    subgraph Server["Serveur Node.js 24 autonome (Zéro framework lourd)"]
         Sec["Sécurité HTTP<br/>CSP • Anti-CSRF/Origin • Rate-Limit • Gzip Async"]
         API["Routeur REST /api/*<br/>users • market • trades • pageviews • health"]
         Proxy["Proxy Pageviews multi-niveaux<br/>RAM (6h) → SQLite (24h) → Edge Cloudflare (24h)"]
@@ -191,12 +191,12 @@ flowchart TB
         API --> Proxy
     end
 
-    subgraph Data["💾 Persistance Locale (/app/data)"]
+    subgraph Data["Persistance Locale (/app/data)"]
         DB[("SQLite Native (node:sqlite)<br/>data/wikicards.db — Mode WAL<br/>users • kv_store • pageviews_cache")]
         Secret["Secret Cryptographique<br/>data/.server_secret → PUB-XXXXXXXX"]
     end
 
-    subgraph External["🌐 APIs Wikimedia"]
+    subgraph External["APIs Wikimedia"]
         WikiREST["MediaWiki & REST API<br/>fr.wikipedia.org"]
         Pageviews["Wikimedia Metrics API<br/>Pageviews 30j glissants"]
     end
@@ -235,21 +235,21 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    Daily["🎁 Revenus Gratuits<br/>550 ₩ / jour<br/>2 boosters / 12h"] --> Wallet(("💰 Wikithunes (₩)"))
-    Wallet -->|"200 ₩ / 20–1000 ₩"| Pack["📦 Ouverture de Boosters"]
-    Pack --> Binder["📚 Classeur & Étagères"]
+    Daily["Revenus Gratuits<br/>550 ₩ / jour<br/>2 boosters / 12h"] --> Wallet(("Wikithunes (₩)"))
+    Wallet -->|"200 ₩ / 20–1000 ₩"| Pack["Ouverture de Boosters"]
+    Pack --> Binder["Classeur & Étagères"]
     Binder -->|"Recyclage doublons<br/>(×3 GIF Métal)"| Wallet
-    Binder <-->|"Pari & Upgrade"| Casino["🎰 WikiSino<br/>Upgrader • +/− • Quitte ou Double"]
+    Binder <-->|"Pari & Upgrade"| Casino["WikiSino<br/>Upgrader • +/− • Quitte ou Double"]
     Wallet <--> Casino
-    Binder <-->|"Enchères 24h<br/>& Achat direct"| Market["🏛️ Marché Communautaire"]
+    Binder <-->|"Enchères 24h<br/>& Achat direct"| Market["Marché Communautaire"]
     Wallet <--> Market
-    Binder <-->|"Offres P2P<br/>(max 4 cartes)"| Trade["🤝 Échanges entre Joueurs"]
-    Binder --> Score["🏆 Score d'Accomplissement<br/>& Courbes Historiques"]
+    Binder <-->|"Offres P2P<br/>(max 4 cartes)"| Trade["Échanges entre Joueurs"]
+    Binder --> Score["Score d'Accomplissement<br/>& Courbes Historiques"]
 ```
 
 ---
 
-## 🛡️ Sécurité & Fiabilité Backend
+## Sécurité & Fiabilité Backend
 
 WikiCards embarque un serveur HTTP natif Node.js durci pour l'auto-hébergement (Raspberry Pi, VPS, Coolify, derrière Cloudflare) :
 
@@ -260,7 +260,7 @@ WikiCards embarque un serveur HTTP natif Node.js durci pour l'auto-hébergement 
 
 ---
 
-## 🔌 Référence API
+## Référence API
 
 | Méthode | Endpoint | Description |
 | :---: | :--- | :--- |
@@ -278,7 +278,7 @@ WikiCards embarque un serveur HTTP natif Node.js durci pour l'auto-hébergement 
 
 ---
 
-## 🛠️ Stack Technique & Arborescence
+## Stack Technique & Arborescence
 
 | Couche | Technologies |
 | :--- | :--- |
@@ -291,7 +291,7 @@ WikiCards embarque un serveur HTTP natif Node.js durci pour l'auto-hébergement 
 | **Déploiement** | Docker multi-stage (`node:24-alpine`), Coolify v4, Raspberry Pi (ARM64) & x86_64 |
 
 <details>
-<summary><b>📁 Explorer l'arborescence complète du projet</b></summary>
+<summary><b>Explorer l'arborescence complète du projet</b></summary>
 
 ```text
 WikiCards/
@@ -351,7 +351,7 @@ WikiCards/
 
 ---
 
-## 🚀 Installation & Déploiement
+## Installation & Déploiement
 
 ### Prérequis
 
@@ -394,7 +394,7 @@ L'application est accessible sur **[http://localhost:5173](http://localhost:5173
 | `PUBLIC_ID_SECRET` | *(auto-généré dans `.server_secret`)* | Secret (≥ 16 car.) salant les identifiants publics `PUB-XXXXXXXX`. |
 | `TRUST_PROXY` | `false` *(réseaux privés auto-approuvés)* | Active la lecture de `CF-Connecting-IP` / `X-Forwarded-For` sur proxy externe. |
 
-### 🐳 Déploiement Docker & Coolify (Raspberry Pi / VPS)
+### Déploiement Docker & Coolify (Raspberry Pi / VPS)
 
 > [!IMPORTANT]
 > **Volume persistant obligatoire** : Montez impérativement un volume sur `/app/data` pour conserver la base SQLite `wikicards.db` et le fichier `.server_secret` entre deux redéploiements.
@@ -413,7 +413,7 @@ docker run -d \
 ```
 
 <details>
-<summary><b>🍓 Déploiement en 1 clic sur Coolify v4 (ARM64 / Raspberry Pi)</b></summary>
+<summary><b>Déploiement en 1 clic sur Coolify v4 (ARM64 / Raspberry Pi)</b></summary>
 
 1. Dans **Coolify**, cliquez sur **+ Create New Resource** → **Public Repository** et renseignez `https://github.com/El1si0n/WikiCards`.
 2. Build Pack : **Dockerfile** (détecté automatiquement, basé sur `node:24-alpine` avec `curl` préinstallé pour le healthcheck).
@@ -427,7 +427,7 @@ docker run -d \
 
 ---
 
-## 📜 Droits d'Auteur & Mentions Légales
+## Droits d'Auteur & Mentions Légales
 
 - **Contenus encyclopédiques** : Les titres, extraits et illustrations proviennent des contributeurs de [Wikipédia en français](https://fr.wikipedia.org) et sont distribués sous licences libres ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) et [GFDL](https://www.gnu.org/licenses/fdl-1.3.html)).
 - **Marques déposées** : *WIKIPEDIA* et le globe-puzzle sont des marques déposées de la [Wikimedia Foundation](https://wikimediafoundation.org/). **WikiCards** est un projet communautaire indépendant à but ludique et éducatif, non affilié à la Wikimedia Foundation.
